@@ -16,7 +16,8 @@
         "fullscreen": false,
         "label": "main",
         "minHeight": 480,
-        "minWidth": 380
+        "minWidth": 380,
+        "visible": false
       }
     ],
     "security": {

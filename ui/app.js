@@ -147,6 +147,21 @@ $("join-yes").addEventListener("click", () => {
   });
 });
 
+$("login-item").addEventListener("change", async (ev) => {
+  const box = ev.target;
+  box.disabled = true;
+  try {
+    box.checked = await invoke("set_login_item", { on: box.checked });
+    notice(box.checked ? "IPVP will start at login, in the menu bar." : "IPVP will not start at login.");
+  } catch (e) {
+    box.checked = !box.checked;
+    notice(String(e), true);
+  } finally {
+    box.disabled = false;
+  }
+});
+
+invoke("login_item").then((on) => { $("login-item").checked = on; }).catch(() => {});
 invoke("ui_ready");
 refresh();
 setInterval(refresh, 1000);

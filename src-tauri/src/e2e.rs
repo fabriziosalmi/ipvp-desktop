@@ -8,6 +8,8 @@
 //!                     to <dir>/pairing (0600), for a second instance to read
 //!   join <dir>        paste <dir>/pairing into Join and confirm
 //!   open <dir>        open web.<zone_id in <dir>/zone>
+//!   login-item on|off press "Start IPVP at login" until it is on or off
+//!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
 //! Each step prints a TIMING line, in milliseconds since launch.
@@ -104,6 +106,16 @@ pub fn run(h: AppHandle, script: String) {
         ));
         true
       }
+      "login-item" => {
+        // Press the page's checkbox; on/off is the state it must end in.
+        let want = arg == "on";
+        eval("document.getElementById('login-item').click();".into());
+        wait_until(&|| {
+          use tauri_plugin_autostart::ManagerExt;
+          h.autolaunch().is_enabled().is_ok_and(|e| e == want)
+        })
+      }
+      "hidden" => w.is_visible().is_ok_and(|v| !v),
       "wait" => {
         std::thread::sleep(Duration::from_millis(arg.parse().unwrap_or(0)));
         true

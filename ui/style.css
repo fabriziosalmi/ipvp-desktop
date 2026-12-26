@@ -54,3 +54,5 @@ button:disabled { opacity: .5; cursor: default; }
 #pair-qr { width: 220px; height: 220px; background: #fff; padding: 8px; border-radius: 8px; }
 #notice { min-height: 1.4em; color: var(--muted); }
 #notice.bad { color: var(--bad); }
+label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; margin: 4px 2px 8px; }
+label.check input { width: auto; }
