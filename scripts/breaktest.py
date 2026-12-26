@@ -39,7 +39,7 @@ CASES = [
      "src-tauri/src/identity.rs", "  if raw.len() != size {\n", "  if raw.len() < size {\n",
      "identity::tests::malformed_key_files_are_refused"),
     ("B8", "a run after a crash stops what the last one left",
-     "src-tauri/src/daemon.rs", '      let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();\n', "",
+     "src-tauri/src/daemon.rs", "for pid in text.lines().filter_map", "for pid in text.lines().take(0).filter_map",
      "daemon::tests::a_run_after_a_crash_stops_the_ipvp_it_left_behind"),
     ("B9", "only a pid that runs our binary is stopped",
      "src-tauri/src/daemon.rs", "    if runs(pid, bin) {\n", "    if true {\n",
