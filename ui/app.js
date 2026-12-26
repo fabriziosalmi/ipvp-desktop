@@ -130,17 +130,23 @@ $("pair-hide").addEventListener("click", () => {
 
 $("join-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const ok = window.confirm(
-    "Join the network of this link? This Mac leaves its current private network and stops what it shares.",
-  );
-  if (!ok) return;
-  act(ev.target, async () => {
+  $("join-confirm").hidden = false;
+});
+
+$("join-no").addEventListener("click", () => {
+  $("join-confirm").hidden = true;
+});
+
+$("join-yes").addEventListener("click", () => {
+  act($("join-confirm"), async () => {
     const netId = await invoke("join", { uri: $("join-uri").value });
     $("join-uri").value = "";
+    $("join-confirm").hidden = true;
     notice(`Joined network ${netId}.`);
     await refresh();
   });
 });
 
+invoke("ui_ready");
 refresh();
 setInterval(refresh, 1000);

@@ -1,0 +1,116 @@
+//! Debug builds only: IPVP_DESKTOP_E2E plays a user in the main window, through
+//! the page's own forms and buttons, so a measurement runs the same code a click
+//! runs. Steps, separated by ';':
+//!
+//!   share <port>      share 127.0.0.1:<port> as "web"
+//!   open-share        press Open on the first shared service
+//!   export <dir>      write this Mac's zone_id to <dir>/zone and its pairing link
+//!                     to <dir>/pairing (0600), for a second instance to read
+//!   join <dir>        paste <dir>/pairing into Join and confirm
+//!   open <dir>        open web.<zone_id in <dir>/zone>
+//!   wait <ms>         pause
+//!
+//! Each step prints a TIMING line, in milliseconds since launch.
+
+use crate::{App, identity, timing};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+fn wait_until(cond: &dyn Fn() -> bool) -> bool {
+  let deadline = Instant::now() + Duration::from_secs(30);
+  while !cond() {
+    if Instant::now() > deadline {
+      return false;
+    }
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  true
+}
+
+/// Every value put into the JavaScript that `eval` runs goes through here, so it
+/// reaches the page as one JSON string literal and never as code. `eval` exists
+/// only in this debug-only module, to press the page's own buttons in a test.
+fn js_string(s: &str) -> String {
+  serde_json::to_string(s).expect("a string serializes")
+}
+
+pub fn run(h: AppHandle, script: String) {
+  let app = h.state::<App>();
+  wait_until(&|| app.boot.lock().is_ok_and(|b| b.done));
+  // A user cannot press a button before the page has loaded its script.
+  wait_until(&|| app.ui_ready.load(std::sync::atomic::Ordering::SeqCst));
+  let Some(w) = h.get_webview_window("main") else { return };
+  let eval = |js: String| {
+    let _ = w.eval(js);
+  };
+  for step in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    let (cmd, arg) = step.split_once(' ').unwrap_or((step, ""));
+    let dir = Path::new(arg);
+    timing(&app, &format!("e2e {step}"));
+    let ok = match cmd {
+      "share" => {
+        eval(format!(
+          "document.getElementById('share-port').value={};document.getElementById('share-form').requestSubmit();",
+          js_string(arg)
+        ));
+        wait_until(&|| app.procs.lock().is_ok_and(|mut p| !p.shares("").is_empty()))
+      }
+      "open-share" => {
+        // The list is drawn by the page's next snapshot poll (every second).
+        std::thread::sleep(Duration::from_millis(1200));
+        eval("document.querySelector('#shares li button').click();".into());
+        true
+      }
+      "export" => {
+        let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone()).unwrap_or_default();
+        let link = identity::network(&app.paths.net_key())
+          .map(|n| n.pairing_uri)
+          .unwrap_or_default();
+        let pairing = dir.join("pairing");
+        // The link carries the net_key: the file is created 0600, never wider.
+        let secret = {
+          use std::io::Write;
+          use std::os::unix::fs::OpenOptionsExt;
+          std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&pairing)
+            .and_then(|mut f| f.write_all(link.as_bytes()))
+            .is_ok()
+        };
+        let written = secret && std::fs::write(dir.join("zone"), &zone).is_ok();
+        written && !zone.is_empty() && !link.is_empty()
+      }
+      "join" => {
+        let pairing = dir.join("pairing");
+        wait_until(&|| pairing.is_file());
+        let link = std::fs::read_to_string(&pairing).unwrap_or_default();
+        eval(format!(
+          "document.getElementById('join-uri').value={};document.getElementById('join-form').requestSubmit();\
+           setTimeout(()=>document.getElementById('join-yes').click(),300);",
+          js_string(link.trim())
+        ));
+        wait_until(&|| identity::network(&app.paths.net_key()).is_ok_and(|n| n.pairing_uri == link.trim()))
+      }
+      "open" => {
+        let zone_file = dir.join("zone");
+        wait_until(&|| zone_file.is_file());
+        let zone = std::fs::read_to_string(&zone_file).unwrap_or_default();
+        eval(format!(
+          "document.getElementById('open-name').value={};document.getElementById('open-form').requestSubmit();",
+          js_string(&format!("web.{}", zone.trim()))
+        ));
+        true
+      }
+      "wait" => {
+        std::thread::sleep(Duration::from_millis(arg.parse().unwrap_or(0)));
+        true
+      }
+      _ => false,
+    };
+    timing(&app, &format!("e2e {step} {}", if ok { "done" } else { "FAILED" }));
+  }
+  timing(&app, "e2e end");
+}

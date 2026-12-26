@@ -51,6 +51,13 @@
       <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
       <button type="submit">Join</button>
     </form>
+    <div id="join-confirm" hidden>
+      <p>This Mac leaves its current private network and stops what it shares. Join the network of this link?</p>
+      <div class="row">
+        <button id="join-yes" type="button">Join that network</button>
+        <button id="join-no" type="button" class="quiet">Cancel</button>
+      </div>
+    </div>
   </section>
 
   <p id="notice" role="status" aria-live="polite"></p>

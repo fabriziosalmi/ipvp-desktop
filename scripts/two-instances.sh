@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# scripts/two-instances.sh: the two-Mac flow on one Mac, with two debug instances
+# of the app that share nothing with a real ipvp: each has its own home folder
+# under a fresh temporary directory and its ports moved (+10000 for A, +20000
+# for B), so 7357/7358/7380 stay free.
+#
+#   A shares a local web server as "web" and exports its pairing link.
+#   Before B pairs, B's proxy must not reach A's service.
+#   B joins A's network through its Join form, then opens web.<zone of A>.
+#
+# Prints the TIMING lines of both instances and the requests the service got.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+app="$root/src-tauri/target/debug/ipvp-desktop"
+[ -x "$app" ] || { echo "two-instances: build first (cd src-tauri && cargo build)" >&2; exit 1; }
+
+work="$(mktemp -d)"
+mkdir -p "$work/a" "$work/b" "$work/x" "$work/y" "$work/www"
+chmod 700 "$work/x" "$work/y"
+echo "served by A through ipvp" > "$work/www/index.html"
+pids=()
+cleanup() {
+  for p in "${pids[@]}"; do kill -TERM "$p" 2>/dev/null || true; done
+  sleep 3
+  # IPVP_E2E_KEEP=<dir> keeps the logs (never the homes, which hold keys).
+  if [ -n "${IPVP_E2E_KEEP:-}" ]; then
+    mkdir -p "$IPVP_E2E_KEEP"
+    cp "$work"/*.log "$IPVP_E2E_KEEP"/ 2>/dev/null || true
+    for side in a b; do
+      cp "$work/$side/.ipvp/../"*.log "$IPVP_E2E_KEEP"/ 2>/dev/null || true
+    done
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+port=18082
+(cd "$work/www" && exec python3 -m http.server "$port" --bind 127.0.0.1) > "$work/www.log" 2>&1 &
+pids+=($!)
+
+IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=10000 \
+  IPVP_DESKTOP_E2E="share $port; export $work/x; wait 60000" "$app" > "$work/a.log" 2>&1 &
+pids+=($!)
+IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=20000 \
+  IPVP_DESKTOP_E2E="join $work/y; open $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
+pids+=($!)
+
+wait_for() { # <seconds> <command...>
+  local n=$(( $1 * 10 )); shift
+  until "$@" >/dev/null 2>&1; do n=$((n - 1)); [ "$n" -gt 0 ] || return 1; sleep 0.1; done
+}
+wait_for 30 test -s "$work/x/pairing" || { echo "A did not export its pairing link"; cat "$work/a.log"; exit 1; }
+wait_for 30 curl -sf -m 1 http://127.0.0.1:27358/status || { echo "B did not start"; cat "$work/b.log"; exit 1; }
+zone="$(cat "$work/x/zone")"
+
+# T1: B is not in A's network yet.
+code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -x http://127.0.0.1:27380 "http://web.$zone.ipvp/" || true)"
+before="$(grep -c 'GET /' "$work/www.log" || true)"
+echo "T1 before pairing: B's proxy answered $code; the service logged $before request(s)"
+
+# Hand the link over, as a user would paste it.
+cp -p "$work/x/pairing" "$work/x/zone" "$work/y/"
+wait_for 40 grep -q "page-finished" "$work/b.log" || echo "B did not load the page"
+sleep 1
+after="$(grep -c 'GET /' "$work/www.log" || true)"
+echo "T2 after pairing: the service logged $((after - before)) request(s) from B"
+echo "--- A"; grep TIMING "$work/a.log" || true
+echo "--- B"; grep TIMING "$work/b.log" || true
+echo "--- default ports bound during the run: $(lsof -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | grep -c . || true)"

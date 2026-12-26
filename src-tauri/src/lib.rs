@@ -1,4 +1,6 @@
 mod daemon;
+#[cfg(debug_assertions)]
+mod e2e;
 mod identity;
 mod names;
 
@@ -22,6 +24,8 @@ struct App {
   started: Instant,
   procs: Mutex<Processes>,
   boot: Mutex<Boot>,
+  /// The main page has loaded its script and can take clicks.
+  ui_ready: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -76,31 +80,6 @@ fn boot(app: &App) {
   }
 }
 
-/// Debug builds only: IPVP_DESKTOP_E2E=<port> plays a user in the main window,
-/// through the page's own form and buttons: share the service on <port> as
-/// "web", then press its Open button. The TIMING lines measure each step.
-#[cfg(debug_assertions)]
-fn autopilot(h: AppHandle, port: u16) {
-  let wait = |cond: &dyn Fn() -> bool| {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !cond() && Instant::now() < deadline {
-      std::thread::sleep(Duration::from_millis(50));
-    }
-  };
-  let app = h.state::<App>();
-  wait(&|| app.boot.lock().is_ok_and(|b| b.done));
-  let Some(w) = h.get_webview_window("main") else { return };
-  timing(&app, "e2e-share-click");
-  let _ = w.eval(format!(
-    "document.getElementById('share-port').value='{port}';document.getElementById('share-form').requestSubmit();"
-  ));
-  wait(&|| app.procs.lock().is_ok_and(|mut p| !p.shares("").is_empty()));
-  // The list is drawn by the next snapshot poll (1s): wait for its button.
-  std::thread::sleep(Duration::from_millis(1200));
-  timing(&app, "e2e-open-click");
-  let _ = w.eval("document.querySelector('#shares li button').click();");
-}
-
 fn zone(app: &App) -> Result<String, String> {
   app
     .boot
@@ -109,6 +88,13 @@ fn zone(app: &App) -> Result<String, String> {
     .zone_id
     .clone()
     .ok_or("ipvp is still starting".into())
+}
+
+#[tauri::command]
+fn ui_ready(app: State<'_, App>) {
+  if !app.ui_ready.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    timing(&app, "ui-ready");
+  }
 }
 
 #[tauri::command]
@@ -121,7 +107,7 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
     boot,
     net_id,
     attached: procs.attached,
-    status: daemon::status(),
+    status: daemon::status(&app.paths.ports),
     shares,
   })
 }
@@ -162,7 +148,7 @@ fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
 /// kept apart from the app and from every other service. The window gets no
 /// IPC permissions (capabilities/default.json names only "main").
 #[tauri::command]
-fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
+fn open_service(handle: AppHandle, app: State<'_, App>, name: String) -> Result<(), String> {
   let name = names::service_name(&name)?;
   let digest = Sha256::digest(name.as_bytes());
   let label = format!("svc-{}", data_encoding::HEXLOWER.encode(&digest[..6]));
@@ -178,7 +164,7 @@ fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
   WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(url))
     .title(&name)
     .inner_size(1000.0, 720.0)
-    .proxy_url(daemon::PROXY_URL.parse().map_err(|e| format!("{e}"))?)
+    .proxy_url(app.paths.ports.proxy_url().parse().map_err(|e| format!("{e}"))?)
     .data_store_identifier(store)
     .on_page_load(move |_w, p| {
       if matches!(p.event(), PageLoadEvent::Finished) {
@@ -254,6 +240,7 @@ pub fn run() {
   let started = Instant::now();
   tauri::Builder::default()
     .invoke_handler(tauri::generate_handler![
+      ui_ready,
       snapshot,
       share,
       unshare,
@@ -267,22 +254,35 @@ pub fn run() {
         .or_else(|| a.path().home_dir().ok())
         .ok_or("no home directory")?;
       let bin = daemon::bundled_ipvp()?;
-      let logs = a.path().app_log_dir()?;
+      // IPVP_DESKTOP_PORT_OFFSET moves every port of this instance, and gives it
+      // its own logs and pid file, so a second one can run beside it.
+      let offset: u16 = match std::env::var("IPVP_DESKTOP_PORT_OFFSET") {
+        Ok(v) => v
+          .parse()
+          .map_err(|_| format!("IPVP_DESKTOP_PORT_OFFSET={v:?} is not a number"))?,
+        Err(_) => 0,
+      };
+      let ports = daemon::Ports::with_offset(offset)?;
+      let mut logs = a.path().app_log_dir()?;
+      if offset > 0 {
+        logs = logs.join(format!("ports+{offset}"));
+      }
       std::fs::create_dir_all(&logs)?;
       a.manage(App {
-        paths: Paths { home, bin },
+        paths: Paths { home, bin, ports },
         log: logs.join("ipvp-up.log"),
         pidfile: logs.join("children.pid"),
         started,
         procs: Mutex::new(Processes::with_pidfile(logs.join("children.pid"))),
         boot: Mutex::new(Boot::default()),
+        ui_ready: Default::default(),
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));
       #[cfg(debug_assertions)]
-      if let Some(port) = std::env::var("IPVP_DESKTOP_E2E").ok().and_then(|p| p.parse().ok()) {
+      if let Ok(script) = std::env::var("IPVP_DESKTOP_E2E") {
         let h = a.handle().clone();
-        std::thread::spawn(move || autopilot(h, port));
+        std::thread::spawn(move || e2e::run(h, script));
       }
 
       // A TERM, INT or HUP quits the app the normal way, which stops its ipvp

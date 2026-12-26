@@ -12,8 +12,33 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const METRICS_ADDR: &str = "127.0.0.1:7358";
-pub const PROXY_URL: &str = "http://127.0.0.1:7380";
+/// The local ports of `ipvp up`: its defaults, or all of them moved by one
+/// offset so a second instance can run on the same Mac.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ports {
+  pub ctrl: u16,
+  pub dns: u16,
+  pub proxy: u16,
+  pub metrics: u16,
+}
+
+impl Ports {
+  pub fn with_offset(offset: u16) -> Result<Ports, String> {
+    let moved = |p: u16| {
+      p.checked_add(offset)
+        .ok_or(format!("port offset {offset} is too large"))
+    };
+    Ok(Ports {
+      ctrl: moved(7357)?,
+      dns: moved(5354)?,
+      proxy: moved(7380)?,
+      metrics: moved(7358)?,
+    })
+  }
+  pub fn proxy_url(&self) -> String {
+    format!("http://127.0.0.1:{}", self.proxy)
+  }
+}
 
 /// Where ipvp keeps its files for this app: `$HOME/.ipvp`, or the folder named by
 /// IPVP_DESKTOP_HOME (a second profile on the same Mac).
@@ -21,6 +46,7 @@ pub const PROXY_URL: &str = "http://127.0.0.1:7380";
 pub struct Paths {
   pub home: PathBuf,
   pub bin: PathBuf,
+  pub ports: Ports,
 }
 
 impl Paths {
@@ -73,8 +99,8 @@ pub fn ensure_identity(p: &Paths) -> Result<bool, String> {
 
 /// GET /status from the daemon's metrics listener, as JSON. None when nothing
 /// answers there.
-pub fn status() -> Option<serde_json::Value> {
-  let addr: SocketAddr = METRICS_ADDR.parse().ok()?;
+pub fn status(ports: &Ports) -> Option<serde_json::Value> {
+  let addr = SocketAddr::from(([127, 0, 0, 1], ports.metrics));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
   s.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
   s.write_all(b"GET /status HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
@@ -168,11 +194,26 @@ impl Processes {
     if self.daemon.is_some() {
       return Ok(());
     }
-    if status().is_some() {
+    if status(&p.ports).is_some() {
       self.attached = true;
       return Ok(());
     }
-    let mut args = vec!["up", "--mcast"];
+    let ctrl = format!(":{}", p.ports.ctrl);
+    let dns = format!("127.0.0.1:{}", p.ports.dns);
+    let proxy = format!("127.0.0.1:{}", p.ports.proxy);
+    let metrics = format!("127.0.0.1:{}", p.ports.metrics);
+    let mut args = vec![
+      "up",
+      "--mcast",
+      "--ctrl",
+      &ctrl,
+      "--dns",
+      &dns,
+      "--proxy",
+      &proxy,
+      "--metrics",
+      &metrics,
+    ];
     let nk = p.net_key();
     let nk_s = nk.to_string_lossy().to_string();
     if nk.is_file() {
@@ -196,7 +237,7 @@ impl Processes {
     self.save_pids();
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
-      if status().is_some() {
+      if status(&p.ports).is_some() {
         return Ok(());
       }
       if let Some(c) = self.daemon.as_mut()
@@ -208,7 +249,8 @@ impl Processes {
       std::thread::sleep(Duration::from_millis(100));
     }
     Err(format!(
-      "ipvp up did not answer on {METRICS_ADDR} within 8s: see {}",
+      "ipvp up did not answer on 127.0.0.1:{} within 8s: see {}",
+      p.ports.metrics,
       log.display()
     ))
   }
@@ -228,8 +270,20 @@ impl Processes {
     }
     let to = format!("127.0.0.1:{port}");
     let nk = p.net_key().to_string_lossy().to_string();
+    // Hand the record straight to this Mac's daemon, whatever its ports.
+    let peer = format!("127.0.0.1:{}", p.ports.ctrl);
     let mut child = p
-      .command(&["expose", "--service", service, "--to", &to, "--net-key", &nk])
+      .command(&[
+        "expose",
+        "--service",
+        service,
+        "--to",
+        &to,
+        "--net-key",
+        &nk,
+        "--peers",
+        &peer,
+      ])
       .stdin(Stdio::null())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
@@ -337,6 +391,30 @@ fn stop(c: &mut Child) {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn an_offset_moves_every_port_and_refuses_to_wrap() {
+    assert_eq!(
+      Ports::with_offset(0).unwrap(),
+      Ports {
+        ctrl: 7357,
+        dns: 5354,
+        proxy: 7380,
+        metrics: 7358
+      }
+    );
+    assert_eq!(
+      Ports::with_offset(10000).unwrap(),
+      Ports {
+        ctrl: 17357,
+        dns: 15354,
+        proxy: 17380,
+        metrics: 17358
+      }
+    );
+    assert_eq!(Ports::with_offset(10000).unwrap().proxy_url(), "http://127.0.0.1:17380");
+    assert!(Ports::with_offset(60000).is_err());
+  }
 
   fn sleeper() -> Child {
     Command::new("/bin/sleep").arg("30").spawn().unwrap()
