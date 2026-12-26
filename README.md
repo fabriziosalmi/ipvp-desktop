@@ -33,7 +33,7 @@ The steps were played through the app's own form and buttons (`IPVP_DESKTOP_E2E=
 The service logged 1 request. The same path with the ipvp CLI took 5 commands, 244 typed characters and 3
 terminals, and a browser could not open the name.
 
-Of the 1.48 s, about 1.5 s is WebKit starting the navigation of a new window: the window exists 52 ms after Open,
+Nearly all of the 1.48 s is WebKit starting the navigation of a new window: the window exists 52 ms after Open,
 and a plain `http://127.0.0.1:18084/` without any proxy takes 1.51 s to start as well. Through the ipvp proxy,
 `curl` gets the page in 13 ms the first time and 2-3 ms after.
 

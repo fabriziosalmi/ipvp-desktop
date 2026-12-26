@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ipvp-desktop",
+  "productName": "IPVP",
   "version": "0.1.0",
   "identifier": "io.github.fabriziosalmi.ipvp-desktop",
   "build": {
@@ -39,6 +39,12 @@
     ],
     "externalBin": [
       "binaries/ipvp"
-    ]
-  }
+    ],
+    "category": "public.app-category.utilities",
+    "copyright": "Fabrizio Salmi",
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
+  },
+  "mainBinaryName": "ipvp-desktop"
 }
