@@ -47,6 +47,8 @@ struct Snapshot {
   net_id: Option<String>,
   attached: bool,
   status: Option<serde_json::Value>,
+  /// None when the daemon has no service list (older than ipvp 0.10.0) or is down.
+  network: Option<daemon::Services>,
   shares: Vec<ShareInfo>,
 }
 
@@ -129,6 +131,7 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
     net_id,
     attached: procs.attached,
     status: daemon::status(&app.paths.ports),
+    network: daemon::services(&app.paths.ports),
     shares,
   })
 }

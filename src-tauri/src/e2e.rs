@@ -8,13 +8,14 @@
 //!                     to <dir>/pairing (0600), for a second instance to read
 //!   join <dir>        paste <dir>/pairing into Join and confirm
 //!   open <dir>        open web.<zone_id in <dir>/zone>
+//!   open-listed <dir> press Open on web.<zone_id in <dir>/zone> in the network list
 //!   login-item on|off press "Start IPVP at login" until it is on or off
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
 //! Each step prints a TIMING line, in milliseconds since launch.
 
-use crate::{App, identity, timing};
+use crate::{App, daemon, identity, timing};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -103,6 +104,25 @@ pub fn run(h: AppHandle, script: String) {
           js_string(&format!("web.{}", zone.trim()))
         ));
         true
+      }
+      "open-listed" => {
+        // Press Open on web.<zone_id in <dir>/zone> in the network list, once the page shows it.
+        let zone_file = dir.join("zone");
+        wait_until(&|| zone_file.is_file());
+        let name = format!("web.{}", std::fs::read_to_string(&zone_file).unwrap_or_default().trim());
+        let listed =
+          wait_until(&|| daemon::services(&app.paths.ports).is_some_and(|s| s.services.iter().any(|x| x.name == name)));
+        timing(&app, &format!("listed {name}"));
+        let press = format!(
+          "[...document.querySelectorAll('#devices button')].find(b=>b.dataset.name==={})?.click();",
+          js_string(&name)
+        );
+        let opened = wait_until(&|| {
+          eval(press.clone());
+          std::thread::sleep(Duration::from_millis(300));
+          h.webview_windows().keys().any(|l| l.starts_with("svc-"))
+        });
+        listed && opened
       }
       "login-item" => {
         // Press the page's checkbox; on/off is the state it must end in.

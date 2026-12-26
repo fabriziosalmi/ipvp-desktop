@@ -131,10 +131,47 @@ pub fn identity(p: &Paths) -> Result<Identity, String> {
 /// GET /status from the daemon's metrics listener, as JSON. None when nothing
 /// answers there.
 pub fn status(ports: &Ports) -> Option<serde_json::Value> {
+  get_json(ports, "/status")
+}
+
+/// One service of the network, as the daemon's GET /services lists it.
+#[derive(Clone, Debug, serde::Deserialize, Serialize)]
+pub struct Service {
+  pub name: String,
+  /// The zone_id of the key that publishes it: the device.
+  pub root_zone: String,
+  pub proto: String,
+  pub endpoints: Vec<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Serialize)]
+pub struct Services {
+  pub peers: u32,
+  pub services: Vec<Service>,
+}
+
+/// The services the daemon knows (ipvp 0.10.0 and later). None when it does not
+/// answer or is older. Names come from other devices of the network: only those
+/// the app would accept in its Open form reach the page.
+pub fn services(ports: &Ports) -> Option<Services> {
+  Some(accepted(serde_json::from_value(get_json(ports, "/services")?).ok()?))
+}
+
+/// Keeps the services whose name the Open form takes unchanged.
+fn accepted(mut s: Services) -> Services {
+  s.services
+    .retain(|x| crate::names::service_name(&x.name).is_ok_and(|n| n == x.name));
+  s
+}
+
+/// GET <path> from the daemon's metrics listener, as JSON. None when nothing
+/// answers on the port, the reply is not a 200, or the body is not JSON.
+fn get_json(ports: &Ports, path: &str) -> Option<serde_json::Value> {
   let addr = SocketAddr::from(([127, 0, 0, 1], ports.metrics));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
   s.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
-  s.write_all(b"GET /status HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
+  s.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+    .ok()?;
   let mut buf = Vec::new();
   s.take(1 << 20).read_to_end(&mut buf).ok()?;
   let text = String::from_utf8_lossy(&buf);
@@ -443,6 +480,21 @@ mod tests {
     std::fs::remove_file(p.root_key()).unwrap();
     assert!(identity(&p).unwrap_err().contains("no identity"));
     std::fs::remove_dir_all(&home).unwrap();
+  }
+
+  #[test]
+  fn only_names_the_open_form_accepts_reach_the_page() {
+    let zone = "abcdefghijklmnop";
+    let list = serde_json::json!({"peers": 1, "services": [
+      {"name": format!("web.{zone}"), "root_zone": zone, "proto": "tls-tcp", "endpoints": ["192.168.1.5:443"]},
+      {"name": format!("WEB.{zone}"), "root_zone": zone, "proto": "tls-tcp", "endpoints": []},
+      {"name": format!("<img src=x>.{zone}"), "root_zone": zone, "proto": "tls-tcp", "endpoints": []},
+      {"name": "web.not-a-zone", "root_zone": zone, "proto": "tls-tcp", "endpoints": []},
+      {"name": format!("web.{zone}.ipvp"), "root_zone": zone, "proto": "tls-tcp", "endpoints": []}
+    ]});
+    let s = accepted(serde_json::from_value(list).unwrap());
+    let names: Vec<_> = s.services.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, [format!("web.{zone}")]);
   }
 
   #[test]

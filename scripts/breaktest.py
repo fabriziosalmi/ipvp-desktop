@@ -57,6 +57,17 @@ CASES = [
     ("B12", "unticking the box removes the LaunchAgent",
      "src-tauri/src/lib.rs", "if on { al.enable() } else { al.disable() }", "al.enable()",
      "sh:scripts/login-item.sh"),
+    ("B13", "names from the network reach the page only if the Open form takes them",
+     "src-tauri/src/daemon.rs",
+     "    .retain(|x| crate::names::service_name(&x.name).is_ok_and(|n| n == x.name));\n", "    .retain(|_| true);\n",
+     "daemon::tests::only_names_the_open_form_accepts_reach_the_page"),
+    ("B14", "a name the Open form would rewrite is left out",
+     "src-tauri/src/daemon.rs", ".is_ok_and(|n| n == x.name));", ".is_ok());",
+     "daemon::tests::only_names_the_open_form_accepts_reach_the_page"),
+    # Needs an ipvp with GET /services (0.10.0 or later): IPVP_BIN=<path> until ipvp.lock pins one.
+    ("B15", "Open in the network list opens that service",
+     "ui/app.js", "      open.dataset.name = s.name;\n", "",
+     "sh:scripts/two-instances.sh"),
 ]
 
 
