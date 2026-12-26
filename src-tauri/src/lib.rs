@@ -3,6 +3,8 @@ mod daemon;
 mod e2e;
 mod identity;
 mod names;
+#[cfg(test)]
+mod testutil;
 
 use daemon::{Paths, Processes, ShareInfo};
 use data_encoding::BASE64;
@@ -34,6 +36,9 @@ struct Boot {
   created_identity: bool,
   error: Option<String>,
   zone_id: Option<String>,
+  /// From `ipvp id`: read at boot and after a join, sent as Snapshot.net_id.
+  #[serde(skip)]
+  net_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -51,26 +56,27 @@ fn timing(app: &App, what: &str) {
 }
 
 fn boot(app: &App) {
-  let result = (|| -> Result<(bool, String), String> {
+  let result = (|| -> Result<(bool, daemon::Identity), String> {
     let reaped = daemon::reap_orphans(&app.pidfile, &app.paths.bin);
     if reaped > 0 {
       println!("stopped {reaped} ipvp process(es) left by a previous run");
     }
     let created = daemon::ensure_identity(&app.paths)?;
-    let zone = identity::zone_id(&app.paths.root_key())?;
+    let id = daemon::identity(&app.paths)?;
     app
       .procs
       .lock()
       .map_err(|e| e.to_string())?
       .start_daemon(&app.paths, &app.log)?;
-    Ok((created, zone))
+    Ok((created, id))
   })();
   let mut b = app.boot.lock().expect("boot lock");
   b.done = true;
   match result {
-    Ok((created, zone)) => {
+    Ok((created, id)) => {
       b.created_identity = created;
-      b.zone_id = Some(zone);
+      b.zone_id = Some(id.zone_id);
+      b.net_id = id.net_id;
       timing(app, "ready");
     }
     Err(e) => {
@@ -115,7 +121,7 @@ fn ui_ready(app: State<'_, App>) {
 #[tauri::command]
 fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
   let boot = app.boot.lock().map_err(|e| e.to_string())?.clone();
-  let net_id = identity::network(&app.paths.net_key()).ok().map(|n| n.net_id);
+  let net_id = boot.net_id.clone();
   let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
   let shares = boot.zone_id.as_deref().map(|z| procs.shares(z)).unwrap_or_default();
   Ok(Snapshot {
@@ -203,18 +209,21 @@ struct Pairing {
 
 #[tauri::command]
 fn pairing(app: State<'_, App>) -> Result<Pairing, String> {
-  let n = identity::network(&app.paths.net_key())?;
-  let code = qrcode::QrCode::new(n.pairing_uri.as_bytes()).map_err(|e| e.to_string())?;
+  let net_id = app
+    .boot
+    .lock()
+    .map_err(|e| e.to_string())?
+    .net_id
+    .clone()
+    .ok_or("this Mac is in an open network: there is no pairing link")?;
+  let uri = identity::pairing_uri(&app.paths.net_key())?;
+  let code = qrcode::QrCode::new(uri.as_bytes()).map_err(|e| e.to_string())?;
   let svg = code
     .render::<qrcode::render::svg::Color>()
     .min_dimensions(220, 220)
     .build();
   let qr = format!("data:image/svg+xml;base64,{}", BASE64.encode(svg.as_bytes()));
-  Ok(Pairing {
-    net_id: n.net_id,
-    uri: n.pairing_uri,
-    qr,
-  })
+  Ok(Pairing { net_id, uri, qr })
 }
 
 /// Joins the network of a pairing link: replaces this Mac's net_key, stops what
@@ -240,7 +249,10 @@ fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
   }
   procs.stop_all();
   procs.start_daemon(&app.paths, &app.log)?;
-  Ok(identity::network(&app.paths.net_key())?.net_id)
+  let id = daemon::identity(&app.paths)?;
+  let net_id = id.net_id.ok_or("ipvp id shows no network after the join")?;
+  app.boot.lock().map_err(|e| e.to_string())?.net_id = Some(net_id.clone());
+  Ok(net_id)
 }
 
 fn show_main(handle: &AppHandle) {

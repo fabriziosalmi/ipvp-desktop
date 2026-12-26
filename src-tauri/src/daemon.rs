@@ -97,6 +97,37 @@ pub fn ensure_identity(p: &Paths) -> Result<bool, String> {
   Ok(true)
 }
 
+/// This machine's ids as the bundled ipvp computes them (`ipvp id --json`, ipvp
+/// 0.9.1 and later), so the app never derives a zone_id or a net_id itself.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Identity {
+  pub zone_id: String,
+  /// None in an open network.
+  pub net_id: Option<String>,
+}
+
+pub fn identity(p: &Paths) -> Result<Identity, String> {
+  let key = p.root_key().to_string_lossy().into_owned();
+  // An empty --net-key is an open network: pass the file only when it exists.
+  let nk = p.net_key();
+  let nk = if nk.is_file() {
+    nk.to_string_lossy().into_owned()
+  } else {
+    String::new()
+  };
+  let out = p
+    .command(&["id", "--json", "--key", &key, "--net-key", &nk])
+    .output()
+    .map_err(|e| e.to_string())?;
+  if !out.status.success() {
+    return Err(format!(
+      "ipvp id failed: {}",
+      String::from_utf8_lossy(&out.stderr).trim()
+    ));
+  }
+  serde_json::from_slice(&out.stdout).map_err(|e| format!("ipvp id printed no identity: {e}"))
+}
+
 /// GET /status from the daemon's metrics listener, as JSON. None when nothing
 /// answers there.
 pub fn status(ports: &Ports) -> Option<serde_json::Value> {
@@ -391,6 +422,28 @@ fn stop(c: &mut Child) {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn the_identity_is_the_one_ipvp_init_printed() {
+    use crate::testutil::{after, ipvp_bin, ipvp_init, tmpdir};
+    let home = tmpdir("id");
+    let text = ipvp_init(&home);
+    let p = Paths {
+      home: home.clone(),
+      bin: ipvp_bin(),
+      ports: Ports::with_offset(0).unwrap(),
+    };
+    let id = identity(&p).unwrap();
+    assert_eq!(id.zone_id, after(&text, "zone_id=", ')'));
+    assert_eq!(id.net_id.as_deref(), Some(after(&text, "net_id=", ')')));
+    // Without its net_key file the machine is in an open network.
+    std::fs::remove_file(p.net_key()).unwrap();
+    assert_eq!(identity(&p).unwrap().net_id, None);
+    // Without root.key there is no identity, and the error says so.
+    std::fs::remove_file(p.root_key()).unwrap();
+    assert!(identity(&p).unwrap_err().contains("no identity"));
+    std::fs::remove_dir_all(&home).unwrap();
+  }
 
   #[test]
   fn an_offset_moves_every_port_and_refuses_to_wrap() {
