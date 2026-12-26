@@ -13,6 +13,10 @@ none is published yet.
   are the ones the bundled ipvp reports (`ipvp id --json`, 3.7 ms median over 20 calls); the app derives neither.
 - **Share a service**: a name and a port of this Mac; the app runs `ipvp expose --service <name> --to
   127.0.0.1:<port>`. Only devices in the same private network reach it.
+- **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
+  device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
+  reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
+  0.10.0.
 - **Open a service**: opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
   (`127.0.0.1:7380`). No resolver, no system proxy and no admin prompt are needed. Each service window keeps its
   browsing data apart from the app and from other services, and has no access to the app's commands.
@@ -46,15 +50,18 @@ and a plain `http://127.0.0.1:18084/` without any proxy takes 1.51 s to start as
 
 `scripts/two-instances.sh` runs two debug instances with their own home folders under a temporary directory and
 their ports moved (+10000 and +20000), so nothing touches a real ipvp. A shares a web server; B pastes A's
-pairing link into its Join form, confirms, and opens `web.<zone of A>`. Ten runs in a row on commit `dd0060f`
-(ipvp 0.9.1), all passed:
+pairing link into its Join form, confirms, and presses Open on `web.<zone of A>` in its network list. The script
+exits 1 when a check fails. Ten runs in a row on commit `e2f4dd4`, with the ipvp of ipvp PR #35 (`IPVP_BIN`), all
+passed:
 
 | Check | Result (10 runs) |
 |---|---|
 | Before pairing, B's proxy reaches A's service | never: `502`, the service logged 0 requests |
-| After pairing, B's window loads A's service | every run: 1 request from B |
-| Join pressed to B's daemon running in A's network | 0.56-0.74 s (0.87-1.03 s after B's launch) |
-| Open pressed to the page loaded in B's window | 1.45-1.62 s |
+| Before pairing, B's daemon lists A's service | never |
+| After pairing, B's daemon lists A's service | every run, once, 56-332 ms after the join |
+| After pairing, Open in B's list loads A's service | every run: 1 request from B |
+| Join pressed to B's daemon running in A's network | 0.56-0.74 s |
+| Open pressed to the page loaded in B's window | 1.44-1.60 s |
 | Default ports 7357, 7358, 7380 bound during the run | never |
 | ipvp processes left after the run | none |
 
@@ -99,5 +106,7 @@ python3 scripts/breaktest.py --gui    # also the cases guarded by login-item.sh 
 ## Not done yet
 
 - Publishing the DMG.
-- A list of the services and devices in the network: ipvp has no API for it yet.
+- The network list in a release build: `ipvp.lock` pins ipvp 0.9.1, which has no `GET /services`, until 0.10.0 is
+  released. Until then `scripts/two-instances.sh` and break-test B15 run with `IPVP_BIN=<ipvp built from main>`.
+- Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
 - Measuring the two-device flow on two real Macs, across a real network.
