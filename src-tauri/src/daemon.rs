@@ -1,0 +1,374 @@
+//! The ipvp processes the app runs: `ipvp up` (unless one already answers on the
+//! metrics port) and one `ipvp expose` per shared service. Every process is a
+//! child of the app, started with an argument vector and never through a shell,
+//! and is stopped when the app quits.
+
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+pub const METRICS_ADDR: &str = "127.0.0.1:7358";
+pub const PROXY_URL: &str = "http://127.0.0.1:7380";
+
+/// Where ipvp keeps its files for this app: `$HOME/.ipvp`, or the folder named by
+/// IPVP_DESKTOP_HOME (a second profile on the same Mac).
+#[derive(Clone)]
+pub struct Paths {
+  pub home: PathBuf,
+  pub bin: PathBuf,
+}
+
+impl Paths {
+  pub fn dir(&self) -> PathBuf {
+    self.home.join(".ipvp")
+  }
+  pub fn root_key(&self) -> PathBuf {
+    self.dir().join("root.key")
+  }
+  pub fn net_key(&self) -> PathBuf {
+    self.dir().join("mesh.netkey")
+  }
+
+  fn command(&self, args: &[&str]) -> Command {
+    let mut c = Command::new(&self.bin);
+    c.args(args).env("HOME", &self.home).env("NO_COLOR", "1");
+    c
+  }
+}
+
+/// The ipvp binary bundled next to the app executable (Tauri puts sidecars in
+/// Contents/MacOS), or IPVP_BIN.
+pub fn bundled_ipvp() -> Result<PathBuf, String> {
+  if let Ok(p) = std::env::var("IPVP_BIN") {
+    return Ok(p.into());
+  }
+  let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+  let p = exe.parent().ok_or("no executable directory")?.join("ipvp");
+  if p.is_file() {
+    Ok(p)
+  } else {
+    Err(format!("the bundled ipvp is missing at {}", p.display()))
+  }
+}
+
+/// Creates a private identity on first launch; leaves an existing one alone.
+pub fn ensure_identity(p: &Paths) -> Result<bool, String> {
+  if p.root_key().is_file() {
+    return Ok(false);
+  }
+  let out = p.command(&["init", "--private"]).output().map_err(|e| e.to_string())?;
+  if !out.status.success() {
+    return Err(format!(
+      "ipvp init failed: {}",
+      String::from_utf8_lossy(&out.stderr).trim()
+    ));
+  }
+  Ok(true)
+}
+
+/// GET /status from the daemon's metrics listener, as JSON. None when nothing
+/// answers there.
+pub fn status() -> Option<serde_json::Value> {
+  let addr: SocketAddr = METRICS_ADDR.parse().ok()?;
+  let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+  s.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
+  s.write_all(b"GET /status HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
+  let mut buf = Vec::new();
+  s.take(1 << 20).read_to_end(&mut buf).ok()?;
+  let text = String::from_utf8_lossy(&buf);
+  let (head, body) = text.split_once("\r\n\r\n")?;
+  if !head.starts_with("HTTP/1.") || !head.split_whitespace().nth(1).is_some_and(|c| c == "200") {
+    return None;
+  }
+  serde_json::from_str(body).ok()
+}
+
+pub struct Share {
+  pub port: u16,
+  child: Child,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ShareInfo {
+  pub service: String,
+  pub port: u16,
+  pub name: String,
+}
+
+#[derive(Default)]
+pub struct Processes {
+  daemon: Option<Child>,
+  pub attached: bool,
+  shares: BTreeMap<String, Share>,
+  /// Lists the pids of our children, so a launch after a crash can stop them.
+  pidfile: Option<PathBuf>,
+}
+
+/// Stops the ipvp processes a previous run of the app left behind (it crashed or
+/// was killed before it could stop them). A pid is stopped only while it still
+/// runs our ipvp binary, so a reused pid is left alone.
+pub fn reap_orphans(pidfile: &Path, bin: &Path) -> usize {
+  let Ok(text) = std::fs::read_to_string(pidfile) else {
+    return 0;
+  };
+  let mut stopped = Vec::new();
+  for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+    if runs(pid, bin) {
+      let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+      stopped.push(pid);
+    }
+  }
+  let _ = std::fs::remove_file(pidfile);
+  // Wait until they are gone, not until a port closes: `ipvp up` closes its
+  // metrics port before it releases the control port and saves its state.
+  let deadline = Instant::now() + Duration::from_secs(3);
+  while stopped.iter().any(|&p| runs(p, bin)) && Instant::now() < deadline {
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  for &pid in stopped.iter().filter(|&&p| runs(p, bin)) {
+    let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+  }
+  stopped.len()
+}
+
+/// Whether `pid` is alive and runs our ipvp binary.
+fn runs(pid: u32, bin: &Path) -> bool {
+  Command::new("ps")
+    .args(["-p", &pid.to_string(), "-o", "command="])
+    .output()
+    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).starts_with(&*bin.to_string_lossy()))
+}
+
+impl Processes {
+  pub fn with_pidfile(pidfile: PathBuf) -> Self {
+    Processes {
+      pidfile: Some(pidfile),
+      ..Default::default()
+    }
+  }
+
+  fn save_pids(&self) {
+    let Some(f) = &self.pidfile else { return };
+    let pids: Vec<String> = self
+      .daemon
+      .iter()
+      .chain(self.shares.values().map(|s| &s.child))
+      .map(|c| c.id().to_string())
+      .collect();
+    let _ = std::fs::write(f, pids.join("\n") + "\n");
+  }
+
+  /// Runs `ipvp up` unless a daemon already answers; waits until /status does.
+  pub fn start_daemon(&mut self, p: &Paths, log: &Path) -> Result<(), String> {
+    if self.daemon.is_some() {
+      return Ok(());
+    }
+    if status().is_some() {
+      self.attached = true;
+      return Ok(());
+    }
+    let mut args = vec!["up", "--mcast"];
+    let nk = p.net_key();
+    let nk_s = nk.to_string_lossy().to_string();
+    if nk.is_file() {
+      args.extend(["--net-key", &nk_s]);
+    }
+    // Append: a process from a previous run may still hold the file open.
+    let logf = std::fs::OpenOptions::new()
+      .create(true)
+      .append(true)
+      .open(log)
+      .map_err(|e| format!("log {}: {e}", log.display()))?;
+    let errf = logf.try_clone().map_err(|e| e.to_string())?;
+    let child = p
+      .command(&args)
+      .stdin(Stdio::null())
+      .stdout(logf)
+      .stderr(errf)
+      .spawn()
+      .map_err(|e| format!("start ipvp up: {e}"))?;
+    self.daemon = Some(child);
+    self.save_pids();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+      if status().is_some() {
+        return Ok(());
+      }
+      if let Some(c) = self.daemon.as_mut()
+        && let Ok(Some(code)) = c.try_wait()
+      {
+        self.daemon = None;
+        return Err(format!("ipvp up exited ({code}): see {}", log.display()));
+      }
+      std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(format!(
+      "ipvp up did not answer on {METRICS_ADDR} within 8s: see {}",
+      log.display()
+    ))
+  }
+
+  pub fn stop_daemon(&mut self) {
+    if let Some(mut c) = self.daemon.take() {
+      stop(&mut c);
+    }
+    self.save_pids();
+  }
+
+  /// Publishes 127.0.0.1:<port> as <service>.<zone_id>. Returns once ipvp says
+  /// it is exposing, or with its error message.
+  pub fn share(&mut self, p: &Paths, service: &str, port: u16, zone: &str) -> Result<ShareInfo, String> {
+    if self.shares.contains_key(service) {
+      return Err(format!("{service} is already shared"));
+    }
+    let to = format!("127.0.0.1:{port}");
+    let nk = p.net_key().to_string_lossy().to_string();
+    let mut child = p
+      .command(&["expose", "--service", service, "--to", &to, "--net-key", &nk])
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .spawn()
+      .map_err(|e| format!("start ipvp expose: {e}"))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    for pipe in [
+      child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+      child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
+      let tx = tx.clone();
+      std::thread::spawn(move || {
+        for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+          if tx.send(line).is_err() {
+            break; // nobody is listening any more: keep draining nothing
+          }
+        }
+      });
+    }
+    drop(tx);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+      match rx.recv_timeout(left) {
+        Ok(line) if line.contains(" exposing ipvp://") => {
+          let info = ShareInfo {
+            service: service.into(),
+            port,
+            name: format!("{service}.{zone}"),
+          };
+          self.shares.insert(service.into(), Share { port, child });
+          self.save_pids();
+          return Ok(info);
+        }
+        Ok(line) => seen.push(line),
+        Err(_) => break,
+      }
+    }
+    stop(&mut child);
+    let why = seen
+      .iter()
+      .rev()
+      .find(|l| !l.trim().is_empty())
+      .cloned()
+      .unwrap_or_default();
+    Err(if why.is_empty() {
+      "ipvp expose did not start".into()
+    } else {
+      why
+    })
+  }
+
+  pub fn unshare(&mut self, service: &str) -> bool {
+    match self.shares.remove(service) {
+      Some(mut s) => {
+        stop(&mut s.child);
+        self.save_pids();
+        true
+      }
+      None => false,
+    }
+  }
+
+  pub fn shares(&mut self, zone: &str) -> Vec<ShareInfo> {
+    // A share whose process ended is no longer shared.
+    self.shares.retain(|_, s| matches!(s.child.try_wait(), Ok(None)));
+    self
+      .shares
+      .iter()
+      .map(|(k, s)| ShareInfo {
+        service: k.clone(),
+        port: s.port,
+        name: format!("{k}.{zone}"),
+      })
+      .collect()
+  }
+
+  pub fn stop_all(&mut self) {
+    let names: Vec<String> = self.shares.keys().cloned().collect();
+    for n in names {
+      self.unshare(&n);
+    }
+    self.stop_daemon();
+  }
+}
+
+/// SIGTERM first, so ipvp can say goodbye on the network; SIGKILL after 2s.
+fn stop(c: &mut Child) {
+  // The pid is our own child, still unreaped, so it cannot name another process.
+  let _ = Command::new("kill").arg("-TERM").arg(c.id().to_string()).status();
+  let deadline = Instant::now() + Duration::from_secs(2);
+  while Instant::now() < deadline {
+    if let Ok(Some(_)) = c.try_wait() {
+      return;
+    }
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  let _ = c.kill();
+  let _ = c.wait();
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn sleeper() -> Child {
+    Command::new("/bin/sleep").arg("30").spawn().unwrap()
+  }
+
+  fn alive(c: &mut Child) -> bool {
+    matches!(c.try_wait(), Ok(None))
+  }
+
+  #[test]
+  fn a_run_after_a_crash_stops_the_ipvp_it_left_behind() {
+    let mut c = sleeper();
+    let pidfile = std::env::temp_dir().join(format!("ipvp-desktop-reap-{}", std::process::id()));
+    std::fs::write(&pidfile, format!("{}\n", c.id())).unwrap();
+    assert_eq!(reap_orphans(&pidfile, Path::new("/bin/sleep")), 1);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while alive(&mut c) && Instant::now() < deadline {
+      std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive(&mut c), "the left-behind process still runs");
+    assert!(!pidfile.exists(), "the pid file was not removed");
+  }
+
+  #[test]
+  fn a_pid_that_runs_another_program_is_left_alone() {
+    let mut c = sleeper();
+    let pidfile = std::env::temp_dir().join(format!("ipvp-desktop-keep-{}", std::process::id()));
+    std::fs::write(&pidfile, format!("{}\n", c.id())).unwrap();
+    assert_eq!(reap_orphans(&pidfile, Path::new("/usr/bin/true")), 0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(alive(&mut c), "a process that is not ours was stopped");
+    let _ = c.kill();
+    let _ = c.wait();
+  }
+}

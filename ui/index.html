@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IPVP</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <span id="dot" class="dot" aria-hidden="true"></span>
+    <div>
+      <h1 id="headline">Starting ipvp</h1>
+      <p id="subline" class="muted">Creating this Mac's identity</p>
+    </div>
+  </header>
+
+  <section aria-labelledby="share-h">
+    <h2 id="share-h">Share a service of this Mac</h2>
+    <form id="share-form" class="row">
+      <label class="grow">Name<input id="share-name" value="web" autocomplete="off" spellcheck="false" required></label>
+      <label class="port">Port<input id="share-port" inputmode="numeric" placeholder="3000" autocomplete="off" required></label>
+      <button type="submit">Share</button>
+    </form>
+    <ul id="shares" class="list"></ul>
+  </section>
+
+  <section aria-labelledby="open-h">
+    <h2 id="open-h">Open a service</h2>
+    <form id="open-form" class="row">
+      <input id="open-name" class="grow" placeholder="web.&lt;zone_id&gt;" autocomplete="off" spellcheck="false" aria-label="ipvp name" required>
+      <button type="submit">Open</button>
+    </form>
+  </section>
+
+  <section aria-labelledby="pair-h">
+    <h2 id="pair-h">Add a device</h2>
+    <p class="muted">The code gives access to this Mac's private network. Show it only to your own devices.</p>
+    <div class="row">
+      <button id="pair-show" type="button">Show pairing code</button>
+    </div>
+    <div id="pair-box" hidden>
+      <img id="pair-qr" alt="Pairing code">
+      <div class="row">
+        <button id="pair-copy" type="button">Copy pairing link</button>
+        <button id="pair-hide" type="button" class="quiet">Hide</button>
+      </div>
+    </div>
+    <form id="join-form" class="row">
+      <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
+      <button type="submit">Join</button>
+    </form>
+  </section>
+
+  <p id="notice" role="status" aria-live="polite"></p>
+</body>
+</html>
