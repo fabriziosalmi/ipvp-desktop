@@ -90,6 +90,21 @@ fn zone(app: &App) -> Result<String, String> {
     .ok_or("ipvp is still starting".into())
 }
 
+/// Whether IPVP starts at login (a LaunchAgent in ~/Library/LaunchAgents).
+#[tauri::command]
+fn login_item(handle: AppHandle) -> Result<bool, String> {
+  use tauri_plugin_autostart::ManagerExt;
+  handle.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_login_item(handle: AppHandle, on: bool) -> Result<bool, String> {
+  use tauri_plugin_autostart::ManagerExt;
+  let al = handle.autolaunch();
+  if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())?;
+  al.is_enabled().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn ui_ready(app: State<'_, App>) {
   if !app.ui_ready.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -239,8 +254,17 @@ fn show_main(handle: &AppHandle) {
 pub fn run() {
   let started = Instant::now();
   tauri::Builder::default()
+    // Started at login, IPVP opens in the menu bar only: --autostart hides the window.
+    .plugin(
+      tauri_plugin_autostart::Builder::new()
+        .app_name("io.github.fabriziosalmi.ipvp-desktop")
+        .args(["--autostart"])
+        .build(),
+    )
     .invoke_handler(tauri::generate_handler![
       ui_ready,
+      login_item,
+      set_login_item,
       snapshot,
       share,
       unshare,
@@ -279,6 +303,12 @@ pub fn run() {
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));
+      // The window is created hidden; a launch at login leaves it so, in the menu bar.
+      if !std::env::args().any(|arg| arg == "--autostart")
+        && let Some(w) = a.get_webview_window("main")
+      {
+        w.show()?;
+      }
       #[cfg(debug_assertions)]
       if let Ok(script) = std::env::var("IPVP_DESKTOP_E2E") {
         let h = a.handle().clone();

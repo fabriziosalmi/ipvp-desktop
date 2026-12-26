@@ -6,7 +6,11 @@ and the test that guards it. The script refuses a dirty work tree, runs every
 guarding test on the intact tree first, then applies one mutation at a time,
 runs the test and restores the file with git.
 
-Usage: python3 scripts/breaktest.py [--list] [CASE ...]
+A guard named "sh:<script>" is a script that drives a debug build of the app:
+the case rebuilds it, runs the script and requires a FAIL line. Those cases open
+windows, so they run only with --gui.
+
+Usage: python3 scripts/breaktest.py [--list] [--gui] [CASE ...]
 """
 
 import subprocess
@@ -44,10 +48,27 @@ CASES = [
     ("B9", "only a pid that runs our binary is stopped",
      "src-tauri/src/daemon.rs", "    if runs(pid, bin) {\n", "    if true {\n",
      "daemon::tests::a_pid_that_runs_another_program_is_left_alone"),
+    ("B10", "a launch at login keeps the window hidden",
+     "src-tauri/src/lib.rs", '      if !std::env::args().any(|arg| arg == "--autostart")\n', "      if true\n",
+     "sh:scripts/login-item.sh"),
+    ("B11", "the LaunchAgent starts the app with --autostart",
+     "src-tauri/src/lib.rs", '.args(["--autostart"])', '.args(["--login"])',
+     "sh:scripts/login-item.sh"),
+    ("B12", "unticking the box removes the LaunchAgent",
+     "src-tauri/src/lib.rs", "if on { al.enable() } else { al.disable() }", "al.enable()",
+     "sh:scripts/login-item.sh"),
 ]
 
 
 def cargo_test(name: str) -> subprocess.CompletedProcess:
+    if name.startswith("sh:"):
+        build = subprocess.run(["cargo", "build", "-j", "6"], cwd=CRATE, capture_output=True, text=True, check=False)
+        if build.returncode != 0:
+            return build
+        r = subprocess.run([str(ROOT / name[3:])], cwd=ROOT, capture_output=True, text=True, check=False)
+        # A script reports one "ok"/"FAIL" line per check; cargo's words keep main() uniform.
+        verdict = "FAILED" if r.returncode != 0 and "FAIL " in r.stdout else ("1 passed" if r.returncode == 0 else "")
+        return subprocess.CompletedProcess(r.args, r.returncode, r.stdout + "\n" + verdict, r.stderr)
     return subprocess.run(
         ["cargo", "test", "-j", "6", "--lib", "--", "--exact", name],
         cwd=CRATE, capture_output=True, text=True, check=False,
@@ -56,7 +77,7 @@ def cargo_test(name: str) -> subprocess.CompletedProcess:
 
 def failed_line(out: str) -> str:
     for line in out.splitlines():
-        if "panicked at" in line or "assertion" in line:
+        if "panicked at" in line or "assertion" in line or line.startswith("FAIL "):
             return line.strip()
     return "(no assertion line)"
 
@@ -67,7 +88,7 @@ def main(argv: list[str]) -> int:
             print(f"{c[0]:4} {c[1]}")
         return 0
     wanted = [a for a in argv if not a.startswith("-")]
-    cases = [c for c in CASES if not wanted or c[0] in wanted]
+    cases = [c for c in CASES if (not wanted or c[0] in wanted) and ("--gui" in argv or not c[5].startswith("sh:"))]
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True)
     if dirty.stdout.strip():
         print("breaktest: the work tree is not clean: commit or stash first")
@@ -89,16 +110,22 @@ def main(argv: list[str]) -> int:
         try:
             r = cargo_test(test)
             out = r.stdout + r.stderr
-            if "could not compile" in out:
+            if "could not compile" in out or "error[E" in out:
                 print(f"{cid:4} {what}: MUTATION DOES NOT COMPILE")
                 failures += 1
             elif r.returncode != 0 and "FAILED" in out:
                 print(f"{cid:4} {what}: fails as required: {failed_line(out)}")
+            elif r.returncode != 0:
+                print(f"{cid:4} {what}: GUARD BROKE WITHOUT FAILING A CHECK (rc={r.returncode})")
+                failures += 1
             else:
                 print(f"{cid:4} {what}: STILL PASSES")
                 failures += 1
         finally:
             subprocess.run(["git", "checkout", "--", rel], cwd=ROOT, check=True)
+    if any(c[5].startswith("sh:") for c in cases):
+        # target/debug holds the last mutated build: put the intact one back.
+        subprocess.run(["cargo", "build", "-j", "6"], cwd=CRATE, capture_output=True, check=True)
     print(f"{len(cases) - failures}/{len(cases)} break-tests failed as required; work tree restored")
     return 1 if failures else 0
 

@@ -23,4 +23,5 @@ sha2 = "0.11"
 hmac = "0.13"
 data-encoding = "2.11"
 signal-hook = "0.4"
+tauri-plugin-autostart = "2.7"
 qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }

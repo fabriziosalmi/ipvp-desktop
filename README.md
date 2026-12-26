@@ -3,7 +3,8 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development build, not signed or notarized yet.
+Status: development. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and notarized by Apple;
+none is published yet.
 
 ## What it does
 
@@ -16,6 +17,9 @@ Status: development build, not signed or notarized yet.
   browsing data apart from the app and from other services, and has no access to the app's commands.
 - **Add a device**: shows the pairing link of this Mac's network as a QR code, or joins the network of a link
   pasted from another device (`ipvp pair`).
+- **Start at login**: off until the box is ticked. Ticked, it writes the LaunchAgent
+  `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
+  the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
 - **Quit**: stops every ipvp process the app started, also on SIGTERM, SIGINT or SIGHUP. After a crash, the next
   launch stops the processes the previous one left behind.
 
@@ -57,6 +61,19 @@ through the proxy set on another webview of the app, so every service window get
 stopped with SIGTERM left `ipvp up` running, so the app now handles the signal and records the pids of its
 children.
 
+### Start at login
+
+`scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
+never reaches this Mac's login items, and presses the box through the page. Ten runs in a row, all passed:
+
+| Check | Result (10 runs) |
+|---|---|
+| Started with `--autostart`, the window is on screen | no |
+| Ticked: the LaunchAgent passes `plutil -lint` and starts this binary with `--autostart`, `RunAtLoad` true | yes |
+| Unticked: the LaunchAgent is gone | yes |
+| Started by hand, the window is on screen | yes |
+| Files in the real `~/Library/LaunchAgents` changed by the run | none |
+
 ## Build
 
 ```bash
@@ -73,11 +90,12 @@ cd src-tauri && cargo build && ./target/debug/ipvp-desktop
 cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --lib
 python3 scripts/breaktest.py          # disables each check in turn; its test must fail
+cargo build && scripts/login-item.sh  # start at login, end to end, in a temporary HOME
+python3 scripts/breaktest.py --gui    # also the cases guarded by login-item.sh (they open windows)
 ```
 
 ## Not done yet
 
-- Signing, notarization and a DMG.
+- Publishing the DMG.
 - A list of the services and devices in the network: ipvp has no API for it yet.
-- Starting at login.
 - Measuring the two-device flow on two real Macs, across a real network.
