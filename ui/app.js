@@ -27,6 +27,18 @@ async function act(form, fn) {
   }
 }
 
+// Opens a service in its own window; the app first checks that something
+// answers behind the name, and says why here when nothing does.
+async function openService(name) {
+  notice(`Opening ${name}…`);
+  try {
+    await invoke("open_service", { name });
+    notice("");
+  } catch (e) {
+    notice(String(e), true);
+  }
+}
+
 function renderShares(shares) {
   const ul = $("shares");
   ul.replaceChildren();
@@ -39,7 +51,7 @@ function renderShares(shares) {
     const open = document.createElement("button");
     open.textContent = "Open";
     open.className = "quiet";
-    open.onclick = () => invoke("open_service", { name: s.name }).catch((e) => notice(String(e), true));
+    open.onclick = () => openService(s.name);
     const copy = document.createElement("button");
     copy.textContent = "Copy name";
     copy.className = "quiet";
@@ -51,7 +63,14 @@ function renderShares(shares) {
     stop.textContent = "Stop";
     stop.className = "quiet";
     stop.onclick = () => invoke("unshare", { service: s.service }).then(refresh).catch((e) => notice(String(e), true));
-    li.append(name, open, copy, stop);
+    li.append(name);
+    if (s.idle) {
+      const warn = document.createElement("span");
+      warn.className = "warn";
+      warn.textContent = `nothing answers on port ${s.port}`;
+      li.append(warn);
+    }
+    li.append(open, copy, stop);
     ul.append(li);
   }
 }
@@ -96,7 +115,7 @@ function renderNetwork(net, up) {
       name.className = "name";
       name.textContent = s.name;
       name.title = `${s.name} · ${s.proto} · ${s.endpoints.join(" ")}`;
-      const open = serviceButton("Open", () => invoke("open_service", { name: s.name }).catch((e) => notice(String(e), true)));
+      const open = serviceButton("Open", () => openService(s.name));
       open.dataset.name = s.name;
       const copy = serviceButton("Copy name", async () => {
         await navigator.clipboard.writeText(s.name);
@@ -144,8 +163,8 @@ $("share-form").addEventListener("submit", (ev) => {
     const r = await invoke("share", { service: $("share-name").value, port: Number($("share-port").value) });
     notice(
       r.idle
-        ? `Shared as ${r.share.name}, but nothing answers on port ${r.share.port} yet.`
-        : `Shared as ${r.share.name}. Devices in your network can open it.`,
+        ? `Shared as ${r.name}, but nothing answers on port ${r.port} of this Mac yet: start the service there.`
+        : `Shared as ${r.name}. Devices in your network can open it.`,
       r.idle,
     );
     await refresh();
@@ -154,7 +173,7 @@ $("share-form").addEventListener("submit", (ev) => {
 
 $("open-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  act(ev.target, () => invoke("open_service", { name: $("open-name").value }));
+  act(ev.target, () => openService($("open-name").value));
 });
 
 $("pair-show").addEventListener("click", async () => {

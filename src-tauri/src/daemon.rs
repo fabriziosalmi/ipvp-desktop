@@ -182,9 +182,95 @@ fn get_json(ports: &Ports, path: &str) -> Option<serde_json::Value> {
   serde_json::from_str(body).ok()
 }
 
+/// Something accepts a TCP connection on 127.0.0.1:<port> (a refused port
+/// answers at once).
+pub fn answers(port: u16) -> bool {
+  let addr = SocketAddr::from(([127, 0, 0, 1], port));
+  TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+}
+
+/// What Open would meet behind a name, found before a window opens.
+#[derive(Debug, PartialEq)]
+pub enum Reach {
+  /// The tunnel stayed open: something answers behind the name (or the device
+  /// closed it too late to tell, and the page will say so).
+  Open,
+  /// The device took the connection and closed it at once: nothing answers on
+  /// the port behind the name.
+  NothingBehind,
+  /// The proxy could not reach the device, with the reason in plain words.
+  Unreachable(String),
+}
+
+/// Asks this Mac's proxy for a tunnel to <name>.ipvp and sends nothing through
+/// it, so the service gets no request. The proxy resolves the name, dials the
+/// device with its pinned key and proves the net_key; the device then dials its
+/// own port and drops the tunnel at once when nothing answers there. A tunnel
+/// still open after as long again as it took to set up (100 ms to 1 s) is open.
+pub fn reach(ports: &Ports, name: &str) -> Reach {
+  let addr = SocketAddr::from(([127, 0, 0, 1], ports.proxy));
+  let started = Instant::now();
+  let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
+    return Reach::Unreachable("ipvp is not running on this Mac".into());
+  };
+  let target = format!("{name}.ipvp:80");
+  let asked = s.set_read_timeout(Some(Duration::from_secs(20))).and_then(|_| {
+    s.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n").as_bytes())
+  });
+  if asked.is_err() {
+    return Reach::Unreachable("ipvp on this Mac did not take the request".into());
+  }
+  let mut buf = Vec::new();
+  let mut chunk = [0u8; 1024];
+  let head_end = loop {
+    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+      break i + 4;
+    }
+    match s.read(&mut chunk) {
+      Ok(n) if n > 0 && buf.len() < 8192 => buf.extend_from_slice(&chunk[..n]),
+      _ => return Reach::Unreachable("ipvp on this Mac gave no answer".into()),
+    }
+  };
+  let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+  let code = head.split_whitespace().nth(1).unwrap_or("");
+  if code != "200" {
+    // The handler answers and closes (Connection: close): the body is its reason.
+    let mut body = buf[head_end..].to_vec();
+    let _ = (&mut s).take(4096).read_to_end(&mut body);
+    return Reach::Unreachable(unreachable_why(name, &String::from_utf8_lossy(&body)));
+  }
+  let window = started
+    .elapsed()
+    .clamp(Duration::from_millis(100), Duration::from_secs(1));
+  let _ = s.set_read_timeout(Some(window));
+  match s.read(&mut chunk) {
+    Ok(0) => Reach::NothingBehind,
+    Ok(_) => Reach::Open,
+    Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Reach::Open,
+    Err(_) => Reach::NothingBehind,
+  }
+}
+
+/// The proxy's reason (ipvp proxy.go, pinned by ipvp.lock), in a user's words.
+fn unreachable_why(name: &str, body: &str) -> String {
+  if body.contains("resolve failed") {
+    format!(
+      "{name} is not in this network: the device that shares it is off or out of reach, or this Mac is in another network"
+    )
+  } else if body.contains("pinned dial failed") {
+    format!("the device that shares {name} does not answer: it may be asleep or on another network")
+  } else if body.contains("expose greeting failed") {
+    format!("the device that shares {name} refused this Mac: the two are not in the same private network")
+  } else {
+    format!("ipvp could not reach {name}: {}", body.trim())
+  }
+}
+
 pub struct Share {
   pub port: u16,
   child: Child,
+  /// Nothing answered on the port the last time the app looked.
+  idle: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -192,6 +278,9 @@ pub struct ShareInfo {
   pub service: String,
   pub port: u16,
   pub name: String,
+  /// Nothing answers on 127.0.0.1:<port>: the name is published, but Open finds
+  /// nothing behind it.
+  pub idle: bool,
 }
 
 #[derive(Default)]
@@ -367,10 +456,11 @@ impl Processes {
     {
       let tx = tx.clone();
       std::thread::spawn(move || {
+        // Read to the end, also once share() has returned and nobody receives:
+        // ipvp expose is a node of the network and logs a line for each record
+        // it is sent, and a write to a closed pipe kills it (SIGPIPE).
         for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-          if tx.send(line).is_err() {
-            break; // nobody is listening any more: keep draining nothing
-          }
+          let _ = tx.send(line);
         }
       });
     }
@@ -380,12 +470,14 @@ impl Processes {
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
       match rx.recv_timeout(left) {
         Ok(line) if line.contains(" exposing ipvp://") => {
+          let idle = !answers(port);
           let info = ShareInfo {
             service: service.into(),
             port,
             name: format!("{service}.{zone}"),
+            idle,
           };
-          self.shares.insert(service.into(), Share { port, child });
+          self.shares.insert(service.into(), Share { port, child, idle });
           self.save_pids();
           return Ok(info);
         }
@@ -421,6 +513,11 @@ impl Processes {
   pub fn shares(&mut self, zone: &str) -> Vec<ShareInfo> {
     // A share whose process ended is no longer shared.
     self.shares.retain(|_, s| matches!(s.child.try_wait(), Ok(None)));
+    // Only a port that was idle is looked at again: a service that answers is
+    // not connected to on every poll of the page.
+    for s in self.shares.values_mut().filter(|s| s.idle) {
+      s.idle = !answers(s.port);
+    }
     self
       .shares
       .iter()
@@ -428,8 +525,16 @@ impl Processes {
         service: k.clone(),
         port: s.port,
         name: format!("{k}.{zone}"),
+        idle: s.idle,
       })
       .collect()
+  }
+
+  /// The share published as `name`, marked idle: Open found nothing behind it.
+  pub fn found_idle(&mut self, name: &str, zone: &str) -> Option<u16> {
+    let (_, s) = self.shares.iter_mut().find(|(k, _)| format!("{k}.{zone}") == name)?;
+    s.idle = true;
+    Some(s.port)
   }
 
   pub fn stop_all(&mut self) {
@@ -480,6 +585,101 @@ mod tests {
     std::fs::remove_file(p.root_key()).unwrap();
     assert!(identity(&p).unwrap_err().contains("no identity"));
     std::fs::remove_dir_all(&home).unwrap();
+  }
+
+  /// A port that refuses connections: bound, read, released.
+  fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+      .unwrap()
+      .local_addr()
+      .unwrap()
+      .port()
+  }
+
+  /// Waits until the daemon lists `name`, as the page does before Open is pressed.
+  fn listed(p: &Paths, name: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !services(&p.ports).is_some_and(|s| s.services.iter().any(|x| x.name == name)) {
+      if Instant::now() >= deadline {
+        let log = std::fs::read_to_string(p.home.join("up.log")).unwrap_or_default();
+        panic!("{name} was never listed: {:?}\n{log}", get_json(&p.ports, "/services"));
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+  }
+
+  /// Stops what a test started and removes its home, also when an assert fails:
+  /// a daemon left running would be attached to by the next run.
+  struct Cleanup(Processes, PathBuf);
+  impl Drop for Cleanup {
+    fn drop(&mut self) {
+      self.0.stop_all();
+      let _ = std::fs::remove_dir_all(&self.1);
+    }
+  }
+
+  #[test]
+  fn open_tells_a_live_service_from_one_with_nothing_behind() {
+    use crate::testutil::{ipvp_bin, ipvp_init, tmpdir};
+    let home = tmpdir("reach");
+    ipvp_init(&home);
+    // Moved ports: the probe never meets a real ipvp running on this Mac.
+    let p = Paths {
+      home: home.clone(),
+      bin: ipvp_bin(),
+      ports: Ports::with_offset(32000).unwrap(),
+    };
+    let zone = identity(&p).unwrap().zone_id;
+    let mut c = Cleanup(Processes::default(), home.clone());
+    let procs = &mut c.0;
+    procs.start_daemon(&p, &home.join("up.log")).unwrap();
+    assert!(!procs.attached, "a daemon from elsewhere answers on the test ports");
+
+    // Nothing behind: shared idle, and Open finds the tunnel dropped at once.
+    let dead = free_port();
+    let web = procs.share(&p, "web", dead, &zone).unwrap();
+    assert!(web.idle, "a port with nothing on it is shared as idle");
+    listed(&p, &web.name);
+    assert_eq!(reach(&p.ports, &web.name), Reach::NothingBehind);
+    // The service starts: the next poll of the page no longer marks it.
+    let started = std::net::TcpListener::bind(("127.0.0.1", dead)).unwrap();
+    assert!(procs.shares(&zone).iter().any(|s| s.service == "web" && !s.idle));
+    drop(started);
+
+    // A live service: Open goes ahead, and the service got no byte from the probe.
+    let live = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = procs
+      .share(&p, "api", live.local_addr().unwrap().port(), &zone)
+      .unwrap();
+    assert!(!api.idle);
+    listed(&p, &api.name);
+    // Each expose has now been sent the other's record and logged it: both live.
+    std::thread::sleep(Duration::from_millis(500));
+    let alive = procs.shares(&zone).len();
+    assert_eq!(alive, 2, "a shared service stopped by itself");
+    let t = Instant::now();
+    assert_eq!(reach(&p.ports, &api.name), Reach::Open);
+    let took = t.elapsed();
+    live.set_nonblocking(false).unwrap();
+    let (mut conn, _) = live.accept().unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut got = Vec::new();
+    let _ = conn.read_to_end(&mut got);
+    assert!(got.is_empty(), "the probe sent {} byte(s) to the service", got.len());
+    println!("reach on a live service took {}ms", took.as_millis());
+
+    // Open finding nothing behind one of this Mac's names marks it idle again.
+    drop(conn);
+    drop(live);
+    assert!(procs.shares(&zone).iter().any(|s| s.service == "api" && !s.idle));
+    assert!(procs.found_idle(&api.name, &zone).is_some());
+    assert!(procs.shares(&zone).iter().any(|s| s.service == "api" && s.idle));
+
+    // A name nobody publishes is said to be outside the network.
+    let Reach::Unreachable(why) = reach(&p.ports, &format!("nope.{zone}")) else {
+      panic!("an unknown name was reachable")
+    };
+    assert!(why.contains("is not in this network"), "{why}");
   }
 
   #[test]
