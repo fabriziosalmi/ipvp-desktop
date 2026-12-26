@@ -33,6 +33,25 @@ The steps were played through the app's own form and buttons (`IPVP_DESKTOP_E2E=
 The service logged 1 request. The same path with the ipvp CLI took 5 commands, 244 typed characters and 3
 terminals, and a browser could not open the name.
 
+Of the 1.48 s, about 1.5 s is WebKit starting the navigation of a new window: the window exists 52 ms after Open,
+and a plain `http://127.0.0.1:18084/` without any proxy takes 1.51 s to start as well. Through the ipvp proxy,
+`curl` gets the page in 13 ms the first time and 2-3 ms after.
+
+### Two devices, on one Mac
+
+`scripts/two-instances.sh` runs two debug instances with their own home folders under a temporary directory and
+their ports moved (+10000 and +20000), so nothing touches a real ipvp. A shares a web server; B pastes A's
+pairing link into its Join form, confirms, and opens `web.<zone of A>`. Ten runs in a row, all passed:
+
+| Check | Result (10 runs) |
+|---|---|
+| Before pairing, B's proxy reaches A's service | never: `502`, the service logged 0 requests |
+| After pairing, B's window loads A's service | every run: 1 request from B |
+| Join pressed to B's daemon running in A's network | 0.86-1.09 s |
+| Open pressed to the page loaded in B's window | 1.49-1.67 s |
+| Default ports 7357, 7358, 7380 bound during the run | never |
+| ipvp processes left after the run | none |
+
 Two findings from the first prototype, now covered: a webview without its own data store loaded the service
 through the proxy set on another webview of the app, so every service window gets its own store; and an app
 stopped with SIGTERM left `ipvp up` running, so the app now handles the signal and records the pids of its
@@ -45,7 +64,8 @@ scripts/fetch-ipvp.sh                 # the ipvp release pinned in ipvp.lock, ha
 cd src-tauri && cargo build && ./target/debug/ipvp-desktop
 ```
 
-`IPVP_DESKTOP_HOME=<dir>` runs the app on another home folder (its `.ipvp` holds the identity).
+`IPVP_DESKTOP_HOME=<dir>` runs the app on another home folder (its `.ipvp` holds the identity), and
+`IPVP_DESKTOP_PORT_OFFSET=<n>` moves all its ports, so a second instance can run beside the first.
 
 ## Checks
 
@@ -58,7 +78,6 @@ python3 scripts/breaktest.py          # disables each check in turn; its test mu
 ## Not done yet
 
 - Signing, notarization and a DMG.
-- A second profile on the same Mac: the ports are fixed, so two instances cannot run at once.
 - A list of the services and devices in the network: ipvp has no API for it yet.
 - Starting at login.
-- Measuring the two-Mac flow (pair, share on one, open on the other).
+- Measuring the two-device flow on two real Macs, across a real network.

@@ -167,15 +167,15 @@ fn open_service(handle: AppHandle, app: State<'_, App>, name: String) -> Result<
     .proxy_url(app.paths.ports.proxy_url().parse().map_err(|e| format!("{e}"))?)
     .data_store_identifier(store)
     .on_page_load(move |_w, p| {
-      if matches!(p.event(), PageLoadEvent::Finished) {
-        println!(
-          "TIMING page-finished {shown} {}ms after open",
-          started.elapsed().as_millis()
-        );
-      }
+      let ev = match p.event() {
+        PageLoadEvent::Started => "page-started",
+        PageLoadEvent::Finished => "page-finished",
+      };
+      println!("TIMING {ev} {shown} {}ms after open", started.elapsed().as_millis());
     })
     .build()
     .map_err(|e| e.to_string())?;
+  println!("TIMING window-built {}ms after open", started.elapsed().as_millis());
   Ok(())
 }
 
