@@ -51,17 +51,16 @@ and a plain `http://127.0.0.1:18084/` without any proxy takes 1.51 s to start as
 `scripts/two-instances.sh` runs two debug instances with their own home folders under a temporary directory and
 their ports moved (+10000 and +20000), so nothing touches a real ipvp. A shares a web server; B pastes A's
 pairing link into its Join form, confirms, and presses Open on `web.<zone of A>` in its network list. The script
-exits 1 when a check fails. Ten runs in a row on commit `e2f4dd4`, with the ipvp of ipvp PR #35 (`IPVP_BIN`), all
-passed:
+exits 1 when a check fails. Ten runs in a row on commit `3bbbcf3`, with the bundled ipvp 0.10.0, all passed:
 
 | Check | Result (10 runs) |
 |---|---|
 | Before pairing, B's proxy reaches A's service | never: `502`, the service logged 0 requests |
 | Before pairing, B's daemon lists A's service | never |
-| After pairing, B's daemon lists A's service | every run, once, 56-332 ms after the join |
+| After pairing, B's daemon lists A's service | every run, once, 53-292 ms after the join |
 | After pairing, Open in B's list loads A's service | every run: 1 request from B |
-| Join pressed to B's daemon running in A's network | 0.56-0.74 s |
-| Open pressed to the page loaded in B's window | 1.44-1.60 s |
+| Join pressed to B's daemon running in A's network | 0.57-0.73 s |
+| Open pressed to the page loaded in B's window | 1.48-1.71 s |
 | Default ports 7357, 7358, 7380 bound during the run | never |
 | ipvp processes left after the run | none |
 
