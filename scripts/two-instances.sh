@@ -6,9 +6,12 @@
 #
 #   A shares a local web server as "web" and exports its pairing link.
 #   Before B pairs, B's proxy must not reach A's service.
-#   B joins A's network through its Join form, then opens web.<zone of A>.
+#   Before B pairs, B's daemon does not list A's service.
+#   B joins A's network through its Join form, then presses Open on web.<zone of A>
+#   in its network list.
 #
-# Prints the TIMING lines of both instances and the requests the service got.
+# Prints the TIMING lines of both instances and the requests the service got, and
+# exits 1 if a check fails.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +23,7 @@ mkdir -p "$work/a" "$work/b" "$work/x" "$work/y" "$work/www"
 chmod 700 "$work/x" "$work/y"
 echo "served by A through ipvp" > "$work/www/index.html"
 pids=()
+# shellcheck disable=SC2329 # run by the EXIT trap
 cleanup() {
   for p in "${pids[@]}"; do kill -TERM "$p" 2>/dev/null || true; done
   sleep 3
@@ -43,7 +47,7 @@ IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=10000 \
   IPVP_DESKTOP_E2E="share $port; export $work/x; wait 60000" "$app" > "$work/a.log" 2>&1 &
 pids+=($!)
 IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=20000 \
-  IPVP_DESKTOP_E2E="join $work/y; open $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
+  IPVP_DESKTOP_E2E="join $work/y; open-listed $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
 pids+=($!)
 
 wait_for() { # <seconds> <command...>
@@ -58,6 +62,12 @@ zone="$(cat "$work/x/zone")"
 code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -x http://127.0.0.1:27380 "http://web.$zone.ipvp/" || true)"
 before="$(grep -c 'GET /' "$work/www.log" || true)"
 echo "T1 before pairing: B's proxy answered $code; the service logged $before request(s)"
+fail=0
+[ "$code" = 502 ] && [ "$before" = 0 ] || { echo "FAIL T1"; fail=1; }
+listed() { curl -s -m 2 http://127.0.0.1:27358/services | grep -c "\"web.$zone\"" || true; }
+l_before="$(listed)"
+echo "L1 before pairing: B's daemon lists web.<zone of A> $l_before time(s)"
+[ "$l_before" = 0 ] || { echo "FAIL L1"; fail=1; }
 
 # Hand the link over, as a user would paste it.
 cp -p "$work/x/pairing" "$work/x/zone" "$work/y/"
@@ -65,6 +75,13 @@ wait_for 40 grep -q "page-finished" "$work/b.log" || echo "B did not load the pa
 sleep 1
 after="$(grep -c 'GET /' "$work/www.log" || true)"
 echo "T2 after pairing: the service logged $((after - before)) request(s) from B"
+[ "$((after - before))" = 1 ] || { echo "FAIL T2"; fail=1; }
+l_after="$(listed)"
+echo "L2 after pairing: B's daemon lists web.<zone of A> $l_after time(s)"
+[ "$l_after" = 1 ] || { echo "FAIL L2"; fail=1; }
 echo "--- A"; grep TIMING "$work/a.log" || true
 echo "--- B"; grep TIMING "$work/b.log" || true
 echo "--- default ports bound during the run: $(lsof -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | grep -c . || true)"
+bound="$(lsof -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | grep -c . || true)"
+[ "$bound" = 0 ] || { echo "FAIL default ports bound"; fail=1; }
+exit "$fail"

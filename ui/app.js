@@ -56,6 +56,59 @@ function renderShares(shares) {
   }
 }
 
+function serviceButton(text, onclick) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.className = "quiet";
+  b.onclick = onclick;
+  return b;
+}
+
+// The services of the network, one group per device (the key that publishes them).
+function renderNetwork(net, up) {
+  const box = $("devices");
+  box.replaceChildren();
+  const empty = $("net-empty");
+  if (!up) {
+    empty.textContent = "";
+    return;
+  }
+  if (net === null) {
+    empty.textContent = "This ipvp has no service list: it needs ipvp 0.10.0 or later.";
+    return;
+  }
+  empty.textContent = net.services.length ? "" : "Nothing is shared in this network yet.";
+  const groups = new Map();
+  for (const s of net.services) {
+    if (!groups.has(s.root_zone)) groups.set(s.root_zone, []);
+    groups.get(s.root_zone).push(s);
+  }
+  // This Mac first, then the other devices in the order the daemon sorted them.
+  const order = [...groups.keys()].sort((a, b) => (a === zone ? -1 : b === zone ? 1 : 0));
+  for (const dev of order) {
+    const h = document.createElement("h3");
+    h.textContent = dev === zone ? "This Mac" : `Device ${dev}`;
+    const ul = document.createElement("ul");
+    ul.className = "list";
+    for (const s of groups.get(dev)) {
+      const li = document.createElement("li");
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = s.name;
+      name.title = `${s.name} · ${s.proto} · ${s.endpoints.join(" ")}`;
+      const open = serviceButton("Open", () => invoke("open_service", { name: s.name }).catch((e) => notice(String(e), true)));
+      open.dataset.name = s.name;
+      const copy = serviceButton("Copy name", async () => {
+        await navigator.clipboard.writeText(s.name);
+        notice(`Copied ${s.name}.`);
+      });
+      li.append(name, open, copy);
+      ul.append(li);
+    }
+    box.append(h, ul);
+  }
+}
+
 async function refresh() {
   let s;
   try {
@@ -82,6 +135,7 @@ async function refresh() {
     $("subline").textContent = `zone ${zone} · ${net} · ${peers}${owner}`;
   }
   renderShares(s.shares);
+  renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null);
 }
 
 $("share-form").addEventListener("submit", (ev) => {
