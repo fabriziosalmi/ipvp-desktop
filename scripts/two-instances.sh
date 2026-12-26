@@ -39,6 +39,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# What holds the default ports already (a real ipvp, say) is not the test's doing.
+default_holders() { lsof -t -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | sort -u || true; }
+held_before="$(default_holders)"
+
 port=18082
 (cd "$work/www" && exec python3 -m http.server "$port" --bind 127.0.0.1) > "$work/www.log" 2>&1 &
 pids+=($!)
@@ -81,7 +85,7 @@ echo "L2 after pairing: B's daemon lists web.<zone of A> $l_after time(s)"
 [ "$l_after" = 1 ] || { echo "FAIL L2"; fail=1; }
 echo "--- A"; grep TIMING "$work/a.log" || true
 echo "--- B"; grep TIMING "$work/b.log" || true
-echo "--- default ports bound during the run: $(lsof -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | grep -c . || true)"
-bound="$(lsof -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | grep -c . || true)"
-[ "$bound" = 0 ] || { echo "FAIL default ports bound"; fail=1; }
+new_holders="$(comm -13 <(echo "$held_before") <(default_holders) | grep -c . || true)"
+echo "--- default ports bound by the run: $new_holders (held before it: $(echo "$held_before" | grep -c . || true))"
+[ "$new_holders" = 0 ] || { echo "FAIL default ports bound"; fail=1; }
 exit "$fail"
