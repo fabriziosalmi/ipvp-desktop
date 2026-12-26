@@ -66,9 +66,7 @@ pub fn run(h: AppHandle, script: String) {
       }
       "export" => {
         let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone()).unwrap_or_default();
-        let link = identity::network(&app.paths.net_key())
-          .map(|n| n.pairing_uri)
-          .unwrap_or_default();
+        let link = identity::pairing_uri(&app.paths.net_key()).unwrap_or_default();
         let pairing = dir.join("pairing");
         // The link carries the net_key: the file is created 0600, never wider.
         let secret = {
@@ -94,7 +92,7 @@ pub fn run(h: AppHandle, script: String) {
            setTimeout(()=>document.getElementById('join-yes').click(),300);",
           js_string(link.trim())
         ));
-        wait_until(&|| identity::network(&app.paths.net_key()).is_ok_and(|n| n.pairing_uri == link.trim()))
+        wait_until(&|| identity::pairing_uri(&app.paths.net_key()).is_ok_and(|u| u == link.trim()))
       }
       "open" => {
         let zone_file = dir.join("zone");
