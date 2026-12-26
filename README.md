@@ -106,7 +106,5 @@ python3 scripts/breaktest.py --gui    # also the cases guarded by login-item.sh 
 ## Not done yet
 
 - Publishing the DMG.
-- The network list in a release build: `ipvp.lock` pins ipvp 0.9.1, which has no `GET /services`, until 0.10.0 is
-  released. Until then `scripts/two-instances.sh` and break-test B15 run with `IPVP_BIN=<ipvp built from main>`.
 - Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
 - Measuring the two-device flow on two real Macs, across a real network.
