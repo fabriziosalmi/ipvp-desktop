@@ -10,10 +10,9 @@ use daemon::{Paths, Processes, ShareInfo};
 use data_encoding::BASE64;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::PageLoadEvent;
@@ -136,30 +135,21 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
   })
 }
 
-#[derive(Serialize)]
-struct Shared {
-  share: ShareInfo,
-  /// Nothing answered on the port when it was shared.
-  idle: bool,
-}
-
 #[tauri::command]
-fn share(app: State<'_, App>, service: String, port: u32) -> Result<Shared, String> {
+fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, String> {
   let service = names::label(&service)?;
   let port = names::port(port)?;
   let zone = zone(&app)?;
   if !app.paths.net_key().is_file() {
     return Err("this Mac is not in a private network: join one first".into());
   }
-  let addr = SocketAddr::from(([127, 0, 0, 1], port));
-  let idle = TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err();
   let info = app
     .procs
     .lock()
     .map_err(|e| e.to_string())?
     .share(&app.paths, &service, port, &zone)?;
   timing(&app, &format!("shared {}", info.name));
-  Ok(Shared { share: info, idle })
+  Ok(info)
 }
 
 #[tauri::command]
@@ -171,8 +161,10 @@ fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
 /// Opens a service in its own window, through the ipvp proxy, with browsing data
 /// kept apart from the app and from every other service. The window gets no
 /// IPC permissions (capabilities/default.json names only "main").
+/// It opens only once the name is known to lead somewhere: otherwise the error
+/// says why, in the main window, instead of a bare 502 page.
 #[tauri::command]
-fn open_service(handle: AppHandle, app: State<'_, App>, name: String) -> Result<(), String> {
+async fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
   let name = names::service_name(&name)?;
   let digest = Sha256::digest(name.as_bytes());
   let label = format!("svc-{}", data_encoding::HEXLOWER.encode(&digest[..6]));
@@ -180,10 +172,38 @@ fn open_service(handle: AppHandle, app: State<'_, App>, name: String) -> Result<
     w.show().map_err(|e| e.to_string())?;
     return w.set_focus().map_err(|e| e.to_string());
   }
+  let app = handle.state::<App>();
+  let started = Instant::now();
+  let ports = app.paths.ports;
+  let probe = name.clone();
+  let reach = tauri::async_runtime::spawn_blocking(move || daemon::reach(&ports, &probe))
+    .await
+    .map_err(|e| e.to_string())?;
+  println!(
+    "TIMING reached {name} {reach:?} {}ms after open",
+    started.elapsed().as_millis()
+  );
+  match reach {
+    daemon::Reach::Open => {}
+    daemon::Reach::Unreachable(why) => return Err(why),
+    daemon::Reach::NothingBehind => {
+      let zone = zone(&app)?;
+      let mine = app.procs.lock().map_err(|e| e.to_string())?.found_idle(&name, &zone);
+      return Err(match mine {
+        Some(port) => format!("nothing answers on port {port} of this Mac: start the service, then press Open again"),
+        None => {
+          format!("the device that shares {name} answers, but nothing answers behind it: the service there is stopped")
+        }
+      });
+    }
+  }
+  // Two presses in a row: the first may have opened it while this one probed.
+  if let Some(w) = handle.get_webview_window(&label) {
+    return w.set_focus().map_err(|e| e.to_string());
+  }
   let url: Url = format!("http://{name}.ipvp/").parse().map_err(|e| format!("{e}"))?;
   let mut store = [0u8; 16];
   store.copy_from_slice(&digest[..16]);
-  let started = Instant::now();
   let shown = name.clone();
   WebviewWindowBuilder::new(&handle, label, WebviewUrl::External(url))
     .title(&name)
