@@ -85,7 +85,7 @@ CASES = [
     ("B21", "the output of ipvp expose is read to the end, so a log line cannot kill it",
      "src-tauri/src/daemon.rs", "          let _ = tx.send(line);\n",
      "          if tx.send(line).is_err() {\n            break;\n          }\n",
-     "daemon::tests::open_tells_a_live_service_from_one_with_nothing_behind"),
+     "daemon::tests::a_share_outlives_the_lines_ipvp_expose_prints_after_it_started"),
 ]
 
 
