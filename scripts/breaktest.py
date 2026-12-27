@@ -108,6 +108,9 @@ CASES = [
      "src-tauri/src/lib.rs", "  let (done, failed) = saved::restore(&mut procs, &app.paths, &zone);\n",
      "  let (done, failed): (Vec<ShareInfo>, Vec<String>) = Default::default();\n",
      "sh:scripts/relaunch.sh"),
+    ("B29", "the menu bar shows the black-on-transparent icon, not the app icon",
+     "src-tauri/src/lib.rs", 'tauri::include_image!("icons/tray.png")', 'tauri::include_image!("icons/32x32.png")',
+     "tests::the_menu_bar_icon_is_black_on_transparent_at_44_px"),
 ]
 
 
