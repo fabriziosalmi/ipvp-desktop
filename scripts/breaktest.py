@@ -106,7 +106,7 @@ CASES = [
      "src-tauri/src/saved.rs", "  if !p.net_key().is_file() {\n", "  if false {\n",
      "saved::tests::without_a_private_network_nothing_is_shared_again"),
     ("B28", "a relaunch shares again what was shared when the app quit",
-     "src-tauri/src/lib.rs", "  let (done, failed) = saved::restore(&mut procs, &app.paths, &zone);\n",
+     "src-tauri/src/lib.rs", "  let (done, failed) = saved::restore(&app.procs, &app.paths, &zone);\n",
      "  let (done, failed): (Vec<ShareInfo>, Vec<String>) = Default::default();\n",
      "sh:scripts/relaunch.sh"),
     ("B29", "the menu bar shows the black-on-transparent icon, not the app icon",
