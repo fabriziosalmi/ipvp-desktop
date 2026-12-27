@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 
 let zone = null;
 let pairingLink = null;
+// The services this launch could not share again are told once.
+let toldNotRestored = false;
 
 function notice(text, bad = false) {
   const n = $("notice");
@@ -152,6 +154,10 @@ async function refresh() {
     const peers = up ? `${s.status.peers} peer${s.status.peers === 1 ? "" : "s"}` : "daemon stopped";
     const owner = s.attached ? " · ipvp up started outside the app" : "";
     $("subline").textContent = `zone ${zone} · ${net} · ${peers}${owner}`;
+    if (!toldNotRestored && s.boot.not_restored.length) {
+      toldNotRestored = true;
+      notice(s.boot.not_restored.join(" · "), true);
+    }
   }
   renderShares(s.shares);
   renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null);

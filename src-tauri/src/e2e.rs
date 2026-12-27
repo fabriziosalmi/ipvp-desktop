@@ -4,6 +4,7 @@
 //!
 //!   share <port>      share 127.0.0.1:<port> as "web"
 //!   open-share        press Open on the first shared service
+//!   stop-share        press Stop on the first shared service
 //!   export <dir>      write this Mac's zone_id to <dir>/zone and its pairing link
 //!                     to <dir>/pairing (0600), for a second instance to read
 //!   join <dir>        paste <dir>/pairing into Join and confirm
@@ -65,6 +66,11 @@ pub fn run(h: AppHandle, script: String) {
         eval("document.querySelector('#shares li button').click();".into());
         true
       }
+      "stop-share" => wait_until(&|| {
+        eval("document.querySelector('#shares li button:last-of-type')?.click();".into());
+        std::thread::sleep(Duration::from_millis(300));
+        app.procs.lock().is_ok_and(|mut p| p.shares("").is_empty())
+      }),
       "export" => {
         let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone()).unwrap_or_default();
         let link = identity::pairing_uri(&app.paths.net_key()).unwrap_or_default();
