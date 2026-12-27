@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Default)]
 struct File {
@@ -107,7 +108,9 @@ pub fn clear(path: &Path) -> Result<(), String> {
 /// Shares again what was shared when the app last quit. A share that cannot
 /// start is taken off the list, and each one that is not shared again comes
 /// back as a sentence for the window, so nothing is left out in silence.
-pub fn restore(procs: &mut Processes, p: &Paths, zone: &str) -> (Vec<ShareInfo>, Vec<String>) {
+/// The lock is taken for one share at a time, so the window's polls and the
+/// user's commands are served between them.
+pub fn restore(procs: &Mutex<Processes>, p: &Paths, zone: &str) -> (Vec<ShareInfo>, Vec<String>) {
   let file = path(&p.dir());
   if !p.net_key().is_file() {
     return Default::default();
@@ -128,7 +131,11 @@ pub fn restore(procs: &mut Processes, p: &Paths, zone: &str) -> (Vec<ShareInfo>,
     .collect();
   let mut drop: Vec<String> = Vec::new();
   for (service, port) in &wanted {
-    match procs.share(p, service, *port, zone) {
+    let started = match procs.lock() {
+      Ok(mut procs) => procs.share(p, service, *port, zone),
+      Err(e) => Err(e.to_string()),
+    };
+    match started {
       Ok(info) => done.push(info),
       Err(e) => {
         failed.push(format!("{service} (port {port}) was not shared again: {e}"));
@@ -157,7 +164,7 @@ mod tests {
 
   /// A home with a stand-in for ipvp expose: "bad" fails as expose does, any
   /// other service says it is exposing and stays up.
-  fn fake(tag: &str, with_net_key: bool) -> (Paths, Processes) {
+  fn fake(tag: &str, with_net_key: bool) -> (Paths, Mutex<Processes>) {
     use std::os::unix::fs::PermissionsExt;
     let home = tmpdir(tag);
     std::fs::create_dir_all(home.join(".ipvp")).unwrap();
@@ -177,16 +184,17 @@ mod tests {
       bin,
       ports: crate::daemon::Ports::with_offset(34000).unwrap(),
     };
-    (p, Processes::default())
+    (p, Mutex::new(Processes::default()))
   }
 
   #[test]
   fn a_launch_shares_again_what_was_shared_and_says_what_it_could_not() {
-    let (p, mut procs) = fake("restore", true);
+    let (p, procs) = fake("restore", true);
     let f = path(&p.dir());
     std::fs::write(&f, r#"{"zone_id":"x","shares":{"web":3000,"bad":3001,"--to":3002}}"#).unwrap();
-    let (done, failed) = restore(&mut procs, &p, "x");
+    let (done, failed) = restore(&procs, &p, "x");
     let names: Vec<_> = done.iter().map(|s| s.name.as_str()).collect();
+    let mut procs = procs.into_inner().unwrap();
     let listed = procs.shares("x").len();
     procs.stop_all();
     assert_eq!(names, ["web.x"]);
@@ -206,9 +214,10 @@ mod tests {
 
   #[test]
   fn without_a_private_network_nothing_is_shared_again() {
-    let (p, mut procs) = fake("restore-open", false);
+    let (p, procs) = fake("restore-open", false);
     add(&path(&p.dir()), "x", "web", 3000).unwrap();
-    let (done, failed) = restore(&mut procs, &p, "x");
+    let (done, failed) = restore(&procs, &p, "x");
+    let mut procs = procs.into_inner().unwrap();
     let listed = procs.shares("x").len();
     procs.stop_all();
     assert!(done.is_empty() && failed.is_empty() && listed == 0);

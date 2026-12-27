@@ -93,9 +93,7 @@ fn boot(app: &App) {
   };
   drop(b);
   // The page can draw as soon as ipvp is up; the shares follow one by one.
-  let Ok(mut procs) = app.procs.lock() else { return };
-  let (done, failed) = saved::restore(&mut procs, &app.paths, &zone);
-  drop(procs);
+  let (done, failed) = saved::restore(&app.procs, &app.paths, &zone);
   for s in &done {
     timing(app, &format!("restored {}", s.name));
   }
@@ -140,7 +138,8 @@ fn ui_ready(app: State<'_, App>) {
   }
 }
 
-#[tauri::command]
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
 fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
   let boot = app.boot.lock().map_err(|e| e.to_string())?.clone();
   let net_id = boot.net_id.clone();
@@ -156,7 +155,8 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
   })
 }
 
-#[tauri::command]
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
 fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, String> {
   let service = names::label(&service)?;
   let port = names::port(port)?;
@@ -177,7 +177,8 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
   Ok(info)
 }
 
-#[tauri::command]
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
 fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
   let service = names::label(&service)?;
   let zone = zone(&app)?;
@@ -189,8 +190,9 @@ fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
 }
 
 /// Opens a service in its own window, through the ipvp proxy, with browsing data
-/// kept apart from the app and from every other service. The window gets no
-/// IPC permissions (capabilities/default.json names only "main").
+/// kept apart from the app and from every other service. The page is remote
+/// content, which Tauri does not let call the app's commands, and the window
+/// navigates only within its own service.
 /// It opens only once the name is known to lead somewhere: otherwise the error
 /// says why, in the main window, instead of a bare 502 page.
 #[tauri::command]
@@ -240,6 +242,10 @@ async fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
     .inner_size(1000.0, 720.0)
     .proxy_url(app.paths.ports.proxy_url().parse().map_err(|e| format!("{e}"))?)
     .data_store_identifier(store)
+    .on_navigation({
+      let name = name.clone();
+      move |url| stays_in_service(&name, url)
+    })
     .on_page_load(move |_w, p| {
       let ev = match p.event() {
         PageLoadEvent::Started => "page-started",
@@ -260,7 +266,8 @@ struct Pairing {
   qr: String,
 }
 
-#[tauri::command]
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
 fn pairing(app: State<'_, App>) -> Result<Pairing, String> {
   let net_id = app
     .boot
@@ -281,7 +288,8 @@ fn pairing(app: State<'_, App>) -> Result<Pairing, String> {
 
 /// Joins the network of a pairing link: replaces this Mac's net_key, stops what
 /// was shared with the old key, forgets it, and restarts the daemon with the new one.
-#[tauri::command]
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
 fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
   let uri = identity::check_pairing_uri(&uri)?;
   let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
@@ -306,8 +314,19 @@ fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
   procs.start_daemon(&app.paths, &app.log)?;
   let id = daemon::identity(&app.paths)?;
   let net_id = id.net_id.ok_or("ipvp id shows no network after the join")?;
-  app.boot.lock().map_err(|e| e.to_string())?.net_id = Some(net_id.clone());
+  let mut b = app.boot.lock().map_err(|e| e.to_string())?;
+  // A daemon that failed at launch runs now: the window stops saying it did not start.
+  b.error = None;
+  b.zone_id = Some(id.zone_id);
+  b.net_id = Some(net_id.clone());
   Ok(net_id)
+}
+
+/// A service window loads only its own service: http://<name>.ipvp/, any path.
+/// A link or a redirect elsewhere, the app's own tauri:// pages included, is not
+/// followed.
+fn stays_in_service(name: &str, url: &Url) -> bool {
+  url.as_str() == "about:blank" || (url.scheme() == "http" && url.host_str() == Some(&format!("{name}.ipvp")))
 }
 
 /// The menu bar icon: icons/source/tray.svg rendered at 44 px (22 pt on a Retina screen).
@@ -441,6 +460,20 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn a_service_window_stays_within_its_service() {
+    let ok = |u: &str| super::stays_in_service("web.abcdefghijklmnop", &u.parse().unwrap());
+    assert!(ok("http://web.abcdefghijklmnop.ipvp/"));
+    assert!(ok("http://web.abcdefghijklmnop.ipvp/a/b?c=d#e"));
+    assert!(ok("about:blank"));
+    assert!(!ok("tauri://localhost/"), "the app's own page");
+    assert!(!ok("http://localhost:7358/services"));
+    assert!(!ok("https://web.abcdefghijklmnop.ipvp/"));
+    assert!(!ok("http://api.abcdefghijklmnop.ipvp/"), "another service");
+    assert!(!ok("http://web.abcdefghijklmnop.ipvp.evil.example/"));
+    assert!(!ok("file:///etc/passwd"));
+  }
+
   #[test]
   fn the_menu_bar_icon_is_black_on_transparent_at_44_px() {
     let i = super::tray_icon();

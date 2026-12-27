@@ -47,6 +47,10 @@ stop() {
   pid=""
 }
 
+# This Mac's own login items, before the run: the run must not change them.
+real_agents() { ls -la "$HOME/Library/LaunchAgents" 2>/dev/null || true; }
+agents_before="$(real_agents)"
+
 plist="$work/home/Library/LaunchAgents/$label.plist"
 launch "$work/a.log" "hidden; login-item on; wait 1500; login-item off; wait 60000" --autostart
 wait_step 60 "hidden" "$work/a.log" || { cat "$work/a.log"; exit 1; }
@@ -73,5 +77,8 @@ wait_step 60 "hidden" "$work/b.log" || { cat "$work/b.log"; exit 1; }
 ok=1; if grep -q "e2e hidden FAILED" "$work/b.log"; then ok=0; fi
 check L4 $ok "started by hand, the window is on screen"
 stop
+
+ok=1; [ "$(real_agents)" = "$agents_before" ] && ok=0
+check L5 $ok "this Mac's own ~/Library/LaunchAgents is unchanged"
 
 exit "$fail"

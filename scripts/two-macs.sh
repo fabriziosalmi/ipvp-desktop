@@ -9,6 +9,7 @@
 #   X2  B joins A's network through its Join form, lists web.<zone of A> with A's
 #       LAN address, and Open in its network list loads A's page
 #   X3  A quits and starts again: B reaches the service again, with no step on A
+#   X4  once both apps quit, nothing they started runs on either Mac
 #
 # The pairing link is the test network's key: it goes from A to B through this
 # machine's pipes, never to a file here, and both homes are deleted at the end.
@@ -67,6 +68,12 @@ a_ip="$(on "$A" 'ipconfig getifaddr en0 || ipconfig getifaddr en1')"
 b_ip="$(on "$B" 'ipconfig getifaddr en0 || ipconfig getifaddr en1')"
 echo "--- A $A ($a_ip), B $B ($b_ip)"
 
+# The processes of this build that run before the test are not its own.
+# shellcheck disable=SC2016 # expanded by the remote shell
+# ipv[p]: the remote shell's own command line holds the pattern, and must not match it.
+pat='$HOME/Documents/git/ipvp-desktop/src-tauri/target/debug/ipv[p]'
+procs_a="$(on "$A" "pgrep -f \"$pat\" || true")"
+procs_b="$(on "$B" "pgrep -f \"$pat\" || true")"
 launch "$A" "$wA" a "share $port; export $wA/x; wait 600000"
 launch "$B" "$wB" b "join $wB/y; open-listed $wB/y; wait 600000"
 wait_on "$A" 60 "test -s $wA/x/zone" || { on "$A" "cat $wA/a.log"; exit 1; }
@@ -101,6 +108,16 @@ for _ in $(seq 1 60); do
 done
 ok=1; [ "$body" = "$page" ] && on "$A" "grep -q 'TIMING restored $name ' $wA/a2.log" && ok=0
 check X3 $ok "A quit and started again: B got A's page again $(( $(date +%s) - t0 ))s after A logged its restore, A's service logged $(requests) request(s)"
+
+# Quit both apps the normal way; nothing they started may outlive them.
+for h in "$A:$wA" "$B:$wB"; do
+  on "${h%%:*}" "kill -TERM \$(cat ${h#*:}/app.pid) 2>/dev/null; while kill -0 \$(cat ${h#*:}/app.pid) 2>/dev/null; do sleep 0.1; done"
+done
+sleep 1
+left_a="$(on "$A" "pgrep -f \"$pat\" | grep -v -x -F -f <(echo \"$procs_a\") | grep -c . || true")"
+left_b="$(on "$B" "pgrep -f \"$pat\" | grep -v -x -F -f <(echo \"$procs_b\") | grep -c . || true")"
+ok=1; [ "$left_a" = 0 ] && [ "$left_b" = 0 ] && ok=0
+check X4 $ok "both apps quit: processes of this build left on A $left_a, on B $left_b"
 
 echo "--- A"
 on "$A" "grep -h TIMING $wA/a.log $wA/a2.log | grep -E 'ready|shared|restored|restore done'" || true

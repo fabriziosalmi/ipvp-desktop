@@ -42,6 +42,9 @@ trap cleanup EXIT
 # What holds the default ports already (a real ipvp, say) is not the test's doing.
 default_holders() { lsof -t -nP -iTCP:7358 -iTCP:7380 -iUDP:7357 2>/dev/null | sort -u || true; }
 held_before="$(default_holders)"
+# The ipvp and app processes of this build that run before the test are not its own.
+debug_procs() { pgrep -f "$root/src-tauri/target/debug/ipvp" 2>/dev/null | sort -u || true; }
+procs_before="$(debug_procs)"
 
 port=18082
 (cd "$work/www" && exec python3 -m http.server "$port" --bind 127.0.0.1) > "$work/www.log" 2>&1 &
@@ -68,7 +71,9 @@ before="$(grep -c 'GET /' "$work/www.log" || true)"
 echo "T1 before pairing: B's proxy answered $code; the service logged $before request(s)"
 fail=0
 [ "$code" = 502 ] && [ "$before" = 0 ] || { echo "FAIL T1"; fail=1; }
-listed() { curl -s -m 2 http://127.0.0.1:27358/services | grep -c "\"web.$zone\"" || true; }
+# Entries named web.<zone of A> in B's list (the JSON is one line, so grep -c would count 1 for two).
+listed() { curl -s -m 2 http://127.0.0.1:27358/services | python3 -I -c 'import json,sys
+print(sum(1 for s in json.load(sys.stdin)["services"] if s["name"]==sys.argv[1]))' "web.$zone" 2>/dev/null || echo 0; }
 l_before="$(listed)"
 echo "L1 before pairing: B's daemon lists web.<zone of A> $l_before time(s)"
 [ "$l_before" = 0 ] || { echo "FAIL L1"; fail=1; }
@@ -88,4 +93,11 @@ echo "--- B"; grep TIMING "$work/b.log" || true
 new_holders="$(comm -13 <(echo "$held_before") <(default_holders) | grep -c . || true)"
 echo "--- default ports bound by the run: $new_holders (held before it: $(echo "$held_before" | grep -c . || true))"
 [ "$new_holders" = 0 ] || { echo "FAIL default ports bound"; fail=1; }
+# Quit both apps the normal way; nothing they started may outlive them.
+for p in "${pids[@]:1}"; do kill -TERM "$p" 2>/dev/null || true; done
+for p in "${pids[@]:1}"; do wait "$p" 2>/dev/null || true; done
+sleep 1
+left="$(comm -13 <(echo "$procs_before") <(debug_procs) | grep -c . || true)"
+echo "--- processes of this build left after both apps quit: $left"
+[ "$left" = 0 ] || { echo "FAIL processes left"; fail=1; }
 exit "$fail"
