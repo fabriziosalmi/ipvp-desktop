@@ -120,6 +120,13 @@ CASES = [
      "src-tauri/src/lib.rs", '(url.scheme() == "http" && url.host_str() == Some(&format!("{name}.ipvp")))',
      '(url.scheme() == "http" || url.scheme() == "tauri")',
      "tests::a_service_window_stays_within_its_service"),
+    ("B32", "the bundle's plain-HTTP exception covers names under ipvp",
+     "src-tauri/Info.plist", "<key>ipvp</key>", "<key>ipvp.invalid</key>",
+     "tests::the_bundle_lets_service_windows_load_plain_http_under_ipvp_only"),
+    ("B33", "a service window in the bundled app loads its page",
+     "src-tauri/Info.plist", "<key>NSExceptionAllowsInsecureHTTPLoads</key>\n\t\t\t\t<true/>",
+     "<key>NSExceptionAllowsInsecureHTTPLoads</key>\n\t\t\t\t<false/>",
+     "sh:scripts/bundle-open.sh"),
 ]
 
 

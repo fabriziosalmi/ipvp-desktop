@@ -475,6 +475,25 @@ mod tests {
   }
 
   #[test]
+  fn the_bundle_lets_service_windows_load_plain_http_under_ipvp_only() {
+    // scripts/bundle-open.sh proves the effect in a built bundle; this keeps the
+    // exception in place, and no wider, on every run of the unit tests.
+    let plist = include_str!("../Info.plist");
+    let body: String = plist[plist.find("-->").expect("the comment ends")..]
+      .split_whitespace()
+      .collect();
+    assert!(body.contains(concat!(
+      "<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict>",
+      "<key>ipvp</key><dict><key>NSIncludesSubdomains</key><true/>",
+      "<key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>"
+    )));
+    assert!(
+      !body.contains("NSAllowsArbitraryLoads"),
+      "no exception wider than names under ipvp"
+    );
+  }
+
+  #[test]
   fn the_menu_bar_icon_is_black_on_transparent_at_44_px() {
     let i = super::tray_icon();
     assert_eq!((i.width(), i.height()), (44, 44));

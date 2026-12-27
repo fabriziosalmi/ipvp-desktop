@@ -3,7 +3,7 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development, version 0.2.0. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and
+Status: development, version 0.2.1. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and
 notarized by Apple; none is published yet.
 
 ## What it does
@@ -137,6 +137,23 @@ Mac's own `~/Library/LaunchAgents` is unchanged (passed on a Mac mini, on the br
 | Unticked: the LaunchAgent is gone | yes |
 | Started by hand, the window is on screen | yes |
 
+### Open in the app bundle
+
+macOS applies App Transport Security only to an app inside a bundle, and it refuses plain HTTP to a name that
+is not localhost. Every check above drives the bare debug binary, so none of them saw that in the 0.2.0 release
+Open showed a blank window: the window was built, and no request left the app. `src-tauri/Info.plist` now
+allows plain HTTP for names under `ipvp` only, the leg from the window to ipvp's proxy on 127.0.0.1.
+`scripts/bundle-open.sh` builds a debug bundle, which keeps the e2e driver, and presses Open there; the page it
+serves fetches an image and runs a script, so the check sees the page read, not only requested. On the laptop,
+with the code of 0.2.0 (`ef00bf2`) and then this fix:
+
+| Build | Runs | Page requested | Page script ran |
+|---|---|---|---|
+| Bare binary: debug, release, release with Tauri's `custom-protocol` | 1 each | every run | every run |
+| App bundle, no exception (as released in 0.2.0) | 3 | never | never |
+| App bundle, exception for names under `ipvp` | 3 | every run | every run |
+| `bundle-open.sh` with the exception turned off | 1 | never | never |
+
 ## Build
 
 ```bash
@@ -156,6 +173,7 @@ python3 scripts/breaktest.py          # disables each check in turn; its test mu
 scripts/login-item.sh                 # start at login, end to end, in a temporary HOME
 scripts/relaunch.sh                   # shared services after a restart
 scripts/two-instances.sh              # two devices on one Mac
+scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
 scripts/two-macs.sh <ssh A> <ssh B>   # two real Macs, from a third machine
 ```
@@ -164,8 +182,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 
 ## Not done yet
 
-- Publishing the DMG.
 - Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
+  That count is not a count of devices yet: it includes this Mac's own `ipvp expose` processes and addresses
+  that stopped answering, kept across restarts (an issue in ipvp itself).
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.

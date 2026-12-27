@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Merged by the Tauri CLI into the bundle's Info.plist.
+
+  A service window loads http://<service>.<zone_id>.ipvp/ through ipvp's local
+  proxy on 127.0.0.1. In a bundled app, App Transport Security refuses plain
+  HTTP to any name that is not localhost, so without this exception the window
+  stays blank and no request leaves the app. The exception covers names under
+  "ipvp" only. The plain-HTTP leg ends at the local proxy; between devices ipvp
+  carries the connection itself.
+-->
+<dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ipvp</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

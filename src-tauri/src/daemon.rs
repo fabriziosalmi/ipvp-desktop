@@ -789,8 +789,27 @@ mod tests {
   fn a_program_whose_path_only_starts_with_ipvp_is_left_alone() {
     // The app's own executable, .../MacOS/ipvp-desktop, next to .../MacOS/ipvp.
     let d = crate::testutil::tmpdir("reap-prefix");
-    std::fs::copy("/bin/sleep", d.join("ipvp-desktop")).unwrap();
-    let mut c = Command::new(d.join("ipvp-desktop")).arg("30").spawn().unwrap();
+    // /bin/sleep runs from its own path, with that executable's path as argv[0], so
+    // ps shows the same command. A copy of /bin/sleep would not do: macOS 26.4 kills
+    // a system binary started from another path at once (exit 137).
+    let mut c = Command::new("/bin/bash")
+      .args(["-c", "exec -a \"$0\" /bin/sleep 30"])
+      .arg(d.join("ipvp-desktop"))
+      .spawn()
+      .unwrap();
+    // Until bash has exec'd, ps shows bash, which no rule would reap anyway.
+    let want = format!("{} 30", d.join("ipvp-desktop").display());
+    let shown = (0..100).any(|_| {
+      let o = Command::new("/bin/ps")
+        .args(["-p", &c.id().to_string(), "-o", "command="])
+        .output()
+        .unwrap();
+      String::from_utf8_lossy(&o.stdout).trim_end() == want || {
+        std::thread::sleep(Duration::from_millis(20));
+        false
+      }
+    });
+    assert!(shown, "ps never showed {want}");
     let pidfile = d.join("children.pid");
     std::fs::write(&pidfile, format!("{}\n", c.id())).unwrap();
     let stopped = reap_orphans(&pidfile, &d.join("ipvp"));
