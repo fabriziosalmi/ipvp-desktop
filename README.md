@@ -3,8 +3,8 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and notarized by Apple;
-none is published yet.
+Status: development, version 0.2.0. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and
+notarized by Apple; none is published yet.
 
 ## What it does
 
@@ -14,6 +14,10 @@ none is published yet.
 - **Share a service**: a name and a port of this Mac; the app runs `ipvp expose --service <name> --to
   127.0.0.1:<port>`. Only devices in the same private network reach it. While nothing answers on the port, the
   list says so next to the name; only such a port is looked at again on each poll, so a live service is not.
+- **Shared services come back**: what is shared when the app quits is shared again at the next launch, under the
+  same name. The list is `~/.ipvp/desktop-shares.json` (0600), written for one zone_id: Stop takes a service off
+  it, joining another network empties it, and a list written for another identity is not shared. A service that
+  cannot start again is taken off the list and named once in the window.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
@@ -30,6 +34,7 @@ none is published yet.
 - **Start at login**: off until the box is ticked. Ticked, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
+- **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color.
 - **Quit**: stops every ipvp process the app started, also on SIGTERM, SIGINT or SIGHUP. After a crash, the next
   launch stops the processes the previous one left behind.
 
@@ -78,6 +83,40 @@ expose, which logs a line for each record the network sends it, died of SIGPIPE 
 13, on both shares of the test that found it). A second share, or another device's, was enough to stop it. The
 output is now read to the end.
 
+### Two real Macs, one network
+
+`scripts/two-macs.sh <ssh A> <ssh B>` drives the same flow on two Macs over ssh, each with a debug build, a
+logged-in session and its own home folder under a temporary directory (ports moved by +50000). A shares a web
+server; B joins A's network through its Join form and presses Open in its network list; then A quits and starts
+again, with no step on A. Ten runs on commit `89f0bf3`, five each way, on two Mac minis (Apple silicon,
+macOS 26.4.1) in one LAN, all passed:
+
+| Check | Result (10 runs) |
+|---|---|
+| Before pairing, B's proxy reaches A's service, or B lists it | never: `502`, the service logged 0 requests |
+| After pairing, B lists `web.<zone of A>` | every run, at A's LAN address |
+| Open pressed to the check done | 110-114 ms |
+| Open pressed to the page loaded in B's window | 205-221 ms |
+| A started again: its share published again | every run, 282-315 ms after A's launch |
+| A started again: B gets A's page again | every run, 0-1 s after A's share was back |
+| Processes left on either Mac | none |
+
+`ipvp expose` listens on a new port at each start, so B learns the new endpoint from the record A publishes again.
+On the same Mac minis, `two-instances.sh` loaded the page in 203-221 ms, against 1.58-1.82 s on the laptop
+above; the difference was not investigated.
+
+Started with `nohup` from an ssh session that then closed, the two-instance flow failed every time (3 runs; in
+the 2 whose output was kept, B never listed A's service); with the session held open it passed every run. The cause was not measured, and the
+script keeps its sessions open.
+
+### Shared services after a restart
+
+`scripts/relaunch.sh` shares a web server from a debug build, quits, starts again, checks the name through the
+proxy, presses Stop, and starts once more. Three runs on a Mac mini, all passed: the quit stopped the share and
+kept it on the list, the next launch published it again under the same name (8 and 9 ms after ipvp was ready,
+in the run whose timings were kept) and the proxy served the local page, Stop took it off the list, and the
+launch after Stop shared nothing.
+
 ### Start at login
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
@@ -108,11 +147,22 @@ cd src-tauri
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --lib
 python3 scripts/breaktest.py          # disables each check in turn; its test must fail
 cargo build && scripts/login-item.sh  # start at login, end to end, in a temporary HOME
-python3 scripts/breaktest.py --gui    # also the cases guarded by login-item.sh (they open windows)
+scripts/relaunch.sh                   # shared services after a restart
+scripts/two-instances.sh              # two devices on one Mac
+python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
+scripts/two-macs.sh <ssh A> <ssh B>   # two real Macs, from a third machine
 ```
+
+Over ssh, keep the session open while a script runs (see the two-Mac section).
 
 ## Not done yet
 
 - Publishing the DMG.
 - Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
-- Measuring the two-device flow on two real Macs, across a real network.
+- Two Macs in different networks, behind NAT: measured so far only in one LAN.
+- No automated check covers a join emptying the list of shared services, or the window naming a service it could
+  not share again.
+
+## License and security
+
+MIT, see [LICENSE](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md).
