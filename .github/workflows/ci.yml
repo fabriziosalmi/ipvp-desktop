@@ -14,19 +14,21 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: ipvp sidecar, pinned in ipvp.lock
         run: scripts/fetch-ipvp.sh
       - name: fmt, clippy, tests
         working-directory: src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test --lib
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked --lib
       - name: Break-tests
         run: python3 scripts/breaktest.py
       - name: Start at login, end to end
         run: |
-          (cd src-tauri && cargo build)
+          (cd src-tauri && cargo build --locked)
           scripts/login-item.sh
 
   scripts:
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: shellcheck
         run: shellcheck scripts/*.sh
       - name: ruff

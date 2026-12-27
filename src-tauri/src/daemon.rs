@@ -302,7 +302,7 @@ pub fn reap_orphans(pidfile: &Path, bin: &Path) -> usize {
   let mut stopped = Vec::new();
   for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
     if runs(pid, bin) {
-      let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+      let _ = Command::new("/bin/kill").args(["-TERM", &pid.to_string()]).status();
       stopped.push(pid);
     }
   }
@@ -314,17 +314,28 @@ pub fn reap_orphans(pidfile: &Path, bin: &Path) -> usize {
     std::thread::sleep(Duration::from_millis(50));
   }
   for &pid in stopped.iter().filter(|&&p| runs(p, bin)) {
-    let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+    let _ = Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).status();
   }
   stopped.len()
 }
 
-/// Whether `pid` is alive and runs our ipvp binary.
+/// Whether `pid` is alive and runs our ipvp binary: its command line is that
+/// path, alone or followed by arguments. A path that only starts with it, such
+/// as the app's own `.../MacOS/ipvp-desktop`, is another program, and this
+/// process is never one of its own orphans.
 fn runs(pid: u32, bin: &Path) -> bool {
-  Command::new("ps")
+  if pid == std::process::id() {
+    return false;
+  }
+  let bin = bin.to_string_lossy();
+  Command::new("/bin/ps")
     .args(["-p", &pid.to_string(), "-o", "command="])
     .output()
-    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).starts_with(&*bin.to_string_lossy()))
+    .is_ok_and(|o| {
+      let cmd = String::from_utf8_lossy(&o.stdout);
+      let cmd = cmd.trim_end();
+      cmd == bin || cmd.strip_prefix(&*bin).is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 impl Processes {
@@ -549,7 +560,7 @@ impl Processes {
 /// SIGTERM first, so ipvp can say goodbye on the network; SIGKILL after 2s.
 fn stop(c: &mut Child) {
   // The pid is our own child, still unreaped, so it cannot name another process.
-  let _ = Command::new("kill").arg("-TERM").arg(c.id().to_string()).status();
+  let _ = Command::new("/bin/kill").arg("-TERM").arg(c.id().to_string()).status();
   let deadline = Instant::now() + Duration::from_secs(2);
   while Instant::now() < deadline {
     if let Ok(Some(_)) = c.try_wait() {
@@ -772,6 +783,24 @@ mod tests {
     }
     assert!(!alive(&mut c), "the left-behind process still runs");
     assert!(!pidfile.exists(), "the pid file was not removed");
+  }
+
+  #[test]
+  fn a_program_whose_path_only_starts_with_ipvp_is_left_alone() {
+    // The app's own executable, .../MacOS/ipvp-desktop, next to .../MacOS/ipvp.
+    let d = crate::testutil::tmpdir("reap-prefix");
+    std::fs::copy("/bin/sleep", d.join("ipvp-desktop")).unwrap();
+    let mut c = Command::new(d.join("ipvp-desktop")).arg("30").spawn().unwrap();
+    let pidfile = d.join("children.pid");
+    std::fs::write(&pidfile, format!("{}\n", c.id())).unwrap();
+    let stopped = reap_orphans(&pidfile, &d.join("ipvp"));
+    std::thread::sleep(Duration::from_millis(200));
+    let still = alive(&mut c);
+    let _ = c.kill();
+    let _ = c.wait();
+    std::fs::remove_dir_all(d).unwrap();
+    assert_eq!(stopped, 0);
+    assert!(still, "the app was taken for one of its ipvp children");
   }
 
   #[test]

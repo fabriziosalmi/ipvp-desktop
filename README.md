@@ -12,8 +12,9 @@ notarized by Apple; none is published yet.
   `ipvp up` already answers on `127.0.0.1:7358`, the app uses it and starts nothing. The zone_id and net_id it shows
   are the ones the bundled ipvp reports (`ipvp id --json`, 3.7 ms median over 20 calls); the app derives neither.
 - **Share a service**: a name and a port of this Mac; the app runs `ipvp expose --service <name> --to
-  127.0.0.1:<port>`. Only devices in the same private network reach it. While nothing answers on the port, the
-  list says so next to the name; only such a port is looked at again on each poll, so a live service is not.
+  127.0.0.1:<port>`. Only devices in the same private network reach it. When nothing answers on the port at
+  share time, or when Open later finds nothing behind it, the list says so next to the name until the port
+  answers again; only such a port is looked at on each poll, so a live service is not connected to.
 - **Shared services come back**: what is shared when the app quits is shared again at the next launch, under the
   same name. The list is `~/.ipvp/desktop-shares.json` (0600), written for one zone_id: Stop takes a service off
   it, joining another network empties it, and a list written for another identity is not shared. A service that
@@ -24,7 +25,8 @@ notarized by Apple; none is published yet.
   0.10.0.
 - **Open a service**: opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
   (`127.0.0.1:7380`). No resolver, no system proxy and no admin prompt are needed. Each service window keeps its
-  browsing data apart from the app and from other services, and has no access to the app's commands.
+  browsing data apart from the app and from other services, cannot call the app's commands (Tauri refuses them
+  to remote pages), and follows no link or redirect out of its own `http://<name>.ipvp/`.
   Before the window opens, the app asks the proxy for a tunnel to the name and sends nothing through it. A tunnel
   the device drops at once means nothing answers behind the name, and the app says so instead of showing the
   proxy's `502`; so it does for a name nobody publishes, a device that does not answer and a device of another
@@ -36,7 +38,8 @@ notarized by Apple; none is published yet.
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
 - **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color.
 - **Quit**: stops every ipvp process the app started, also on SIGTERM, SIGINT or SIGHUP. After a crash, the next
-  launch stops the processes the previous one left behind.
+  launch from the same place stops the processes the previous one left behind: a pid is stopped only while its
+  command line is the bundled ipvp's exact path.
 
 ## Measured
 
@@ -61,19 +64,19 @@ and a plain `http://127.0.0.1:18084/` without any proxy takes 1.51 s to start as
 `scripts/two-instances.sh` runs two debug instances with their own home folders under a temporary directory and
 their ports moved (+10000 and +20000), so nothing touches a real ipvp. A shares a web server; B pastes A's
 pairing link into its Join form, confirms, and presses Open on `web.<zone of A>` in its network list. The script
-exits 1 when a check fails. Ten runs in a row on commit `fb162c9`, with the bundled ipvp 0.10.0, all passed:
+exits 1 when a check fails. Ten runs in a row on the branch of PR #4 (commit `fb162c9`, merged as `92570ef`),
+on the laptop, with the bundled ipvp 0.10.0, all passed:
 
 | Check | Result (10 runs) |
 |---|---|
 | Before pairing, B's proxy reaches A's service | never: `502`, the service logged 0 requests |
 | Before pairing, B's daemon lists A's service | never |
-| After pairing, B's daemon lists A's service | every run, once, 53-292 ms after the join |
+| After pairing, B's daemon lists A's service | every run, 53-292 ms after the join |
 | After pairing, Open in B's list loads A's service | every run: 1 request from B |
 | Join pressed to B's daemon running in A's network | 0.57-0.73 s |
 | Open pressed to the check done (the service got no request from it) | 104-110 ms |
 | Open pressed to the page loaded in B's window | 1.58-1.82 s (1.48-1.71 s before the check) |
 | Default ports 7357, 7358, 7380 bound by the run | never (a real ipvp already on them is not counted) |
-| ipvp processes left after the run | none |
 
 Two findings from the first prototype, now covered: a webview without its own data store loaded the service
 through the proxy set on another webview of the app, so every service window gets its own store; and an app
@@ -88,22 +91,26 @@ output is now read to the end.
 `scripts/two-macs.sh <ssh A> <ssh B>` drives the same flow on two Macs over ssh, each with a debug build, a
 logged-in session and its own home folder under a temporary directory (ports moved by +50000). A shares a web
 server; B joins A's network through its Join form and presses Open in its network list; then A quits and starts
-again, with no step on A. Ten runs on commit `89f0bf3`, five each way, on two Mac minis (Apple silicon,
-macOS 26.4.1) in one LAN, all passed:
+again, with no step on A; last, both apps quit. Ten runs on the branch of PR #9 (commit `a1460ff`), five each
+way, on two Mac minis (Apple silicon, macOS 26.4.1) in one LAN, all passed:
 
 | Check | Result (10 runs) |
 |---|---|
 | Before pairing, B's proxy reaches A's service, or B lists it | never: `502`, the service logged 0 requests |
 | After pairing, B lists `web.<zone of A>` | every run, at A's LAN address |
-| Open pressed to the check done | 110-114 ms |
-| Open pressed to the page loaded in B's window | 205-221 ms |
-| A started again: its share published again | every run, 282-315 ms after A's launch |
+| Open pressed to the check done | 109-113 ms |
+| Open pressed to the page loaded in B's window | 208-239 ms |
+| A started again: its share published again | every run, 258-318 ms after A's launch |
 | A started again: B gets A's page again | every run, 0-1 s after A's share was back |
-| Processes left on either Mac | none |
+| Both apps quit: processes of the build left on either Mac | none |
+
+The same ten runs on the branch of PR #6 (commit `89f0bf3`), before the checks of PR #9 existed, gave 110-114 ms,
+205-221 ms and 282-315 ms.
 
 `ipvp expose` listens on a new port at each start, so B learns the new endpoint from the record A publishes again.
-On the same Mac minis, `two-instances.sh` loaded the page in 203-221 ms, against 1.58-1.82 s on the laptop
-above; the difference was not investigated.
+On the same Mac minis, `two-instances.sh` (6 runs on the branch of PR #9, all passed, no process of the build left after
+the apps quit) loaded the page in 198-232 ms, against 1.58-1.82 s on the laptop above; the difference was not
+investigated.
 
 Started with `nohup` from an ssh session that then closed, the two-instance flow failed every time (3 runs; in
 the 2 whose output was kept, B never listed A's service); with the session held open it passed every run. The cause was not measured, and the
@@ -112,7 +119,7 @@ script keeps its sessions open.
 ### Shared services after a restart
 
 `scripts/relaunch.sh` shares a web server from a debug build, quits, starts again, checks the name through the
-proxy, presses Stop, and starts once more. Three runs on a Mac mini, all passed: the quit stopped the share and
+proxy, presses Stop, and starts once more. Three runs on a Mac mini, and three more on the branch of PR #9, all passed: the quit stopped the share and
 kept it on the list, the next launch published it again under the same name (8 and 9 ms after ipvp was ready,
 in the run whose timings were kept) and the proxy served the local page, Stop took it off the list, and the
 launch after Stop shared nothing.
@@ -120,7 +127,8 @@ launch after Stop shared nothing.
 ### Start at login
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
-never reaches this Mac's login items, and presses the box through the page. Ten runs in a row, all passed:
+never reaches this Mac's login items, and presses the box through the page; since PR #9 it also checks that this
+Mac's own `~/Library/LaunchAgents` is unchanged (passed on a Mac mini, on the branch of PR #9). Ten runs in a row, all passed:
 
 | Check | Result (10 runs) |
 |---|---|
@@ -128,7 +136,6 @@ never reaches this Mac's login items, and presses the box through the page. Ten 
 | Ticked: the LaunchAgent passes `plutil -lint` and starts this binary with `--autostart`, `RunAtLoad` true | yes |
 | Unticked: the LaunchAgent is gone | yes |
 | Started by hand, the window is on screen | yes |
-| Files in the real `~/Library/LaunchAgents` changed by the run | none |
 
 ## Build
 
@@ -143,10 +150,10 @@ cd src-tauri && cargo build && ./target/debug/ipvp-desktop
 ## Checks
 
 ```bash
-cd src-tauri
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --lib
+(cd src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib)
 python3 scripts/breaktest.py          # disables each check in turn; its test must fail
-cargo build && scripts/login-item.sh  # start at login, end to end, in a temporary HOME
+(cd src-tauri && cargo build)         # the debug build the scripts below drive
+scripts/login-item.sh                 # start at login, end to end, in a temporary HOME
 scripts/relaunch.sh                   # shared services after a restart
 scripts/two-instances.sh              # two devices on one Mac
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
@@ -162,6 +169,8 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.
+- A share whose `ipvp expose` exits on its own leaves the list without a message; the next launch shares it
+  again.
 
 ## License and security
 
