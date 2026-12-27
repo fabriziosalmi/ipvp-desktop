@@ -683,6 +683,37 @@ mod tests {
   }
 
   #[test]
+  fn a_share_outlives_the_lines_ipvp_expose_prints_after_it_started() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = crate::testutil::tmpdir("lines");
+    // A stand-in for ipvp expose: it says it is exposing, then prints a line
+    // every 200 ms, as expose does for each record the network sends it. A write
+    // to a pipe nobody reads any more kills it (SIGPIPE).
+    let bin = home.join("fake-ipvp");
+    std::fs::write(
+      &bin,
+      "#!/bin/sh\necho '✓ exposing ipvp://web.x -> 127.0.0.1:1'\n\
+       for i in 1 2 3 4 5; do sleep 0.2; echo \"stored record $i\"; done\nexec sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let p = Paths {
+      home: home.clone(),
+      bin,
+      ports: Ports::with_offset(33000).unwrap(),
+    };
+    let mut c = Cleanup(Processes::default(), home);
+    let procs = &mut c.0;
+    procs.share(&p, "web", free_port(), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+      procs.shares("x").len(),
+      1,
+      "the share died at a line it printed after it started"
+    );
+  }
+
+  #[test]
   fn only_names_the_open_form_accepts_reach_the_page() {
     let zone = "abcdefghijklmnop";
     let list = serde_json::json!({"peers": 1, "services": [
