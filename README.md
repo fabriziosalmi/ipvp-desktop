@@ -108,7 +108,7 @@ The same ten runs on the branch of PR #6 (commit `89f0bf3`), before the checks o
 205-221 ms and 282-315 ms.
 
 `ipvp expose` listens on a new port at each start, so B learns the new endpoint from the record A publishes again.
-On the same Mac minis, `two-instances.sh` (5 runs on `a1460ff`, all passed, no process of the build left after
+On the same Mac minis, `two-instances.sh` (6 runs on the branch of PR #9, all passed, no process of the build left after
 the apps quit) loaded the page in 198-232 ms, against 1.58-1.82 s on the laptop above; the difference was not
 investigated.
 
@@ -119,7 +119,7 @@ script keeps its sessions open.
 ### Shared services after a restart
 
 `scripts/relaunch.sh` shares a web server from a debug build, quits, starts again, checks the name through the
-proxy, presses Stop, and starts once more. Three runs on a Mac mini, and three more on `a1460ff`, all passed: the quit stopped the share and
+proxy, presses Stop, and starts once more. Three runs on a Mac mini, and three more on the branch of PR #9, all passed: the quit stopped the share and
 kept it on the list, the next launch published it again under the same name (8 and 9 ms after ipvp was ready,
 in the run whose timings were kept) and the proxy served the local page, Stop took it off the list, and the
 launch after Stop shared nothing.
@@ -128,7 +128,7 @@ launch after Stop shared nothing.
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
 never reaches this Mac's login items, and presses the box through the page; since PR #9 it also checks that this
-Mac's own `~/Library/LaunchAgents` is unchanged (passed on a Mac mini, `a1460ff`). Ten runs in a row, all passed:
+Mac's own `~/Library/LaunchAgents` is unchanged (passed on a Mac mini, on the branch of PR #9). Ten runs in a row, all passed:
 
 | Check | Result (10 runs) |
 |---|---|
