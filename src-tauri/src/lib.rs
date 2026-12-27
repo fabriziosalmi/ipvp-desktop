@@ -310,6 +310,11 @@ fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
   Ok(net_id)
 }
 
+/// The menu bar icon: icons/source/tray.svg rendered at 44 px (22 pt on a Retina screen).
+fn tray_icon() -> tauri::image::Image<'static> {
+  tauri::include_image!("icons/tray.png")
+}
+
 fn show_main(handle: &AppHandle) {
   if let Some(w) = handle.get_webview_window("main") {
     let _ = w.show();
@@ -399,18 +404,18 @@ pub fn run() {
       let open = MenuItemBuilder::with_id("open", "Open IPVP").build(a)?;
       let quit = MenuItemBuilder::with_id("quit", "Quit IPVP").build(a)?;
       let menu = MenuBuilder::new(a).items(&[&open, &quit]).build()?;
-      let mut tray = TrayIconBuilder::new()
+      TrayIconBuilder::new()
         .menu(&menu)
         .tooltip("IPVP")
+        // Black on transparent, drawn by macOS in the menu bar's own color.
+        .icon(tray_icon())
+        .icon_as_template(true)
         .on_menu_event(|h, e| match e.id().as_ref() {
           "open" => show_main(h),
           "quit" => h.exit(0),
           _ => {}
-        });
-      if let Some(icon) = a.default_window_icon() {
-        tray = tray.icon(icon.clone());
-      }
-      tray.build(a)?;
+        })
+        .build(a)?;
       Ok(())
     })
     .on_window_event(|w, e| {
@@ -432,4 +437,22 @@ pub fn run() {
         p.stop_all();
       }
     });
+}
+
+#[cfg(test)]
+mod tests {
+  #[test]
+  fn the_menu_bar_icon_is_black_on_transparent_at_44_px() {
+    let i = super::tray_icon();
+    assert_eq!((i.width(), i.height()), (44, 44));
+    let px: Vec<&[u8]> = i.rgba().chunks(4).collect();
+    assert_eq!(px[0][3], 0, "the corner is transparent");
+    assert!(px.iter().any(|p| p[3] == 255), "the glyph is opaque");
+    assert!(
+      px.iter()
+        .filter(|p| p[3] > 0)
+        .all(|p| p[0] < 16 && p[1] < 16 && p[2] < 16),
+      "every drawn pixel is black, as a template image is"
+    );
+  }
 }
