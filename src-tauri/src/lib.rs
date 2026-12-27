@@ -3,6 +3,7 @@ mod daemon;
 mod e2e;
 mod identity;
 mod names;
+mod saved;
 #[cfg(test)]
 mod testutil;
 
@@ -38,6 +39,9 @@ struct Boot {
   /// From `ipvp id`: read at boot and after a join, sent as Snapshot.net_id.
   #[serde(skip)]
   net_id: Option<String>,
+  /// Services shared when the app last quit that this launch did not share
+  /// again, each with the reason.
+  not_restored: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -73,17 +77,34 @@ fn boot(app: &App) {
   })();
   let mut b = app.boot.lock().expect("boot lock");
   b.done = true;
-  match result {
+  let zone = match result {
     Ok((created, id)) => {
       b.created_identity = created;
-      b.zone_id = Some(id.zone_id);
+      b.zone_id = Some(id.zone_id.clone());
       b.net_id = id.net_id;
       timing(app, "ready");
+      id.zone_id
     }
     Err(e) => {
       b.error = Some(e);
       timing(app, "boot-failed");
+      return;
     }
+  };
+  drop(b);
+  // The page can draw as soon as ipvp is up; the shares follow one by one.
+  let Ok(mut procs) = app.procs.lock() else { return };
+  let (done, failed) = saved::restore(&mut procs, &app.paths, &zone);
+  drop(procs);
+  for s in &done {
+    timing(app, &format!("restored {}", s.name));
+  }
+  timing(app, &format!("restore done={} failed={}", done.len(), failed.len()));
+  for f in &failed {
+    println!("not restored: {f}");
+  }
+  if let Ok(mut b) = app.boot.lock() {
+    b.not_restored = failed;
   }
 }
 
@@ -143,11 +164,15 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
   if !app.paths.net_key().is_file() {
     return Err("this Mac is not in a private network: join one first".into());
   }
-  let info = app
-    .procs
-    .lock()
-    .map_err(|e| e.to_string())?
-    .share(&app.paths, &service, port, &zone)?;
+  let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
+  let info = procs.share(&app.paths, &service, port, &zone)?;
+  // A share the next launch would not know about is not left running.
+  if let Err(e) = saved::add(&saved::path(&app.paths.dir()), &zone, &service, port) {
+    procs.unshare(&service);
+    return Err(format!(
+      "{service} was not shared: the list of shared services could not be saved: {e}"
+    ));
+  }
   timing(&app, &format!("shared {}", info.name));
   Ok(info)
 }
@@ -155,7 +180,12 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
 #[tauri::command]
 fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
   let service = names::label(&service)?;
-  Ok(app.procs.lock().map_err(|e| e.to_string())?.unshare(&service))
+  let zone = zone(&app)?;
+  let stopped = app.procs.lock().map_err(|e| e.to_string())?.unshare(&service);
+  saved::remove(&saved::path(&app.paths.dir()), &zone, &service).map_err(|e| {
+    format!("{service} is stopped, but the next launch will share it again: the list of shared services could not be saved: {e}")
+  })?;
+  Ok(stopped)
 }
 
 /// Opens a service in its own window, through the ipvp proxy, with browsing data
@@ -250,7 +280,7 @@ fn pairing(app: State<'_, App>) -> Result<Pairing, String> {
 }
 
 /// Joins the network of a pairing link: replaces this Mac's net_key, stops what
-/// was shared with the old key and restarts the daemon with the new one.
+/// was shared with the old key, forgets it, and restarts the daemon with the new one.
 #[tauri::command]
 fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
   let uri = identity::check_pairing_uri(&uri)?;
@@ -271,6 +301,8 @@ fn join(app: State<'_, App>, uri: String) -> Result<String, String> {
     ));
   }
   procs.stop_all();
+  // What was shared belongs to the old network: the new one starts with nothing.
+  saved::clear(&saved::path(&app.paths.dir()))?;
   procs.start_daemon(&app.paths, &app.log)?;
   let id = daemon::identity(&app.paths)?;
   let net_id = id.net_id.ok_or("ipvp id shows no network after the join")?;
