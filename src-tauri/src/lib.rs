@@ -479,13 +479,18 @@ mod tests {
     // scripts/bundle-open.sh proves the effect in a built bundle; this keeps the
     // exception in place, and no wider, on every run of the unit tests.
     let plist = include_str!("../Info.plist");
-    let body: String = plist[plist.find("-->").expect("the comment ends")..].split_whitespace().collect();
+    let body: String = plist[plist.find("-->").expect("the comment ends")..]
+      .split_whitespace()
+      .collect();
     assert!(body.contains(concat!(
       "<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict>",
       "<key>ipvp</key><dict><key>NSIncludesSubdomains</key><true/>",
       "<key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>"
     )));
-    assert!(!body.contains("NSAllowsArbitraryLoads"), "no exception wider than names under ipvp");
+    assert!(
+      !body.contains("NSAllowsArbitraryLoads"),
+      "no exception wider than names under ipvp"
+    );
   }
 
   #[test]
