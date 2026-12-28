@@ -31,6 +31,8 @@ struct App {
   ui_ready: std::sync::atomic::AtomicBool,
   /// The names this Mac gives other devices (zone_id -> name).
   device_names: Mutex<std::collections::BTreeMap<String, String>>,
+  /// How many snapshots the page has asked for: it redraws after each one.
+  polls: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -148,6 +150,7 @@ fn ui_ready(app: State<'_, App>) {
 // Off the main thread: it can wait for a lock that boot or another command holds.
 #[tauri::command(async)]
 fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
+  app.polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
   let boot = app.boot.lock().map_err(|e| e.to_string())?.clone();
   let net_id = boot.net_id.clone();
   let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
@@ -433,6 +436,7 @@ pub fn run() {
         boot: Mutex::new(Boot::default()),
         ui_ready: Default::default(),
         device_names,
+        polls: Default::default(),
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));

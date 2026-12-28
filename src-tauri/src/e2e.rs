@@ -186,8 +186,11 @@ pub fn run(h: AppHandle, script: String) {
         };
         // The heading appears at the page's poll once the device's services are
         // listed: press Rename, then fill the form and save, until the app keeps it.
-        // The form is filled 1.5 s after the press, past the page's next redraw
-        // (every second), as a user who takes a moment to type.
+        // The form is filled after the page has asked for two more snapshots, so
+        // it has redrawn at least once with the form open, as for a user who
+        // takes a moment to type. A fixed pause would not do: WebKit slows the
+        // page's timers when its window is not drawn.
+        let polls = || app.polls.load(std::sync::atomic::Ordering::SeqCst);
         let rename = format!(
           "{{const h={head};if(h&&!h.querySelector('form'))[...h.querySelectorAll('button')].find(b=>b.textContent==='Rename')?.click();}}"
         );
@@ -197,7 +200,8 @@ pub fn run(h: AppHandle, script: String) {
         );
         wait_until(&|| {
           eval(rename.clone());
-          std::thread::sleep(Duration::from_millis(1500));
+          let seen = polls();
+          wait_until(&|| polls() >= seen + 2);
           eval(save.clone());
           std::thread::sleep(Duration::from_millis(500));
           stored()
