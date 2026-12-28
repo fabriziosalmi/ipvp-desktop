@@ -37,7 +37,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
-  device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
+  device (the key that publishes them), this Mac first, each with Open and Copy name. Row actions (Open, Copy name,
+  Stop, Restart, Rename) are icons, each named in its tooltip and for VoiceOver. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
   0.10.0.
 - **Rename a device**: gives another device of the network a name on this Mac, in place of `Device <zone_id>`.

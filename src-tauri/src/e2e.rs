@@ -105,7 +105,7 @@ pub fn run(h: AppHandle, script: String) {
         };
         let seen = wait_until(&|| stopped().is_some());
         timing(&app, &format!("stopped: {}", stopped().unwrap_or_default()));
-        let press = "[...document.querySelectorAll('#shares li button')].find(b=>b.textContent==='Restart')?.click();";
+        let press = "[...document.querySelectorAll('#shares li button')].find(b=>b.getAttribute('aria-label')==='Restart')?.click();";
         let running = || {
           app.procs.lock().is_ok_and(|mut p| {
             let s = p.shares("");
@@ -209,7 +209,7 @@ pub fn run(h: AppHandle, script: String) {
         // page's timers when its window is not drawn.
         let polls = || app.polls.load(std::sync::atomic::Ordering::SeqCst);
         let rename = format!(
-          "{{const h={head};if(h&&!h.querySelector('form'))[...h.querySelectorAll('button')].find(b=>b.textContent==='Rename')?.click();}}"
+          "{{const h={head};if(h&&!h.querySelector('form'))[...h.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Rename')?.click();}}"
         );
         let save = format!(
           "{{const f={head}?.querySelector('form');if(f){{f.querySelector('input').value={};f.requestSubmit();}}}}",
