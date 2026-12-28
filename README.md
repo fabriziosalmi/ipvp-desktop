@@ -34,6 +34,11 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **The window** shows the network first, then the Share form; a gear in the header switches to Settings
   (Add a device, Away from this network, Start at login, and the versions of the app and of the bundled ipvp)
   and Back returns.
+- **The terminal's ipvp** (in Settings): when this Mac has another `ipvp`, the first one on the app's PATH or else
+  in `/opt/homebrew/bin` or `/usr/local/bin` (an app opened from the Finder has neither on its PATH), Settings
+  shows its `ipvp version` and where it is, next to the bundled one. Another version is shown as a warning, since
+  an `ipvp up` started from the terminal is the daemon the app then attaches to; an older Homebrew one comes with
+  `brew upgrade fabriziosalmi/ipvp/ipvp`. One that does not answer within 2 s is named as such.
 - **The header** shows the zone_id and the net_id, each with a button that copies it, and how many other devices
   of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
@@ -268,6 +273,7 @@ scripts/listening-share.sh            # a listening port: its button fills the f
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again
+scripts/cli-version.sh                # Settings: the terminal's ipvp next to the bundled one, a warning when older
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)

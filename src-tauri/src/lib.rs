@@ -11,6 +11,7 @@ macro_rules! say {
   }};
 }
 
+mod cli;
 mod daemon;
 mod devices;
 #[cfg(debug_assertions)]
@@ -188,27 +189,21 @@ fn set_login_item(handle: AppHandle, on: bool) -> Result<bool, String> {
 struct Versions {
   app: String,
   ipvp: String,
+  /// The `ipvp` a terminal runs, when this Mac has one besides the app's.
+  cli: Option<cli::Cli>,
 }
 
-/// The version of the app and the first line of the bundled `ipvp version`.
+/// The version of the app, the first line of the bundled `ipvp version`, and the
+/// terminal's `ipvp` against it.
 #[tauri::command(async)]
 fn versions(app: State<'_, App>) -> Result<Versions, String> {
-  let out = std::process::Command::new(&app.paths.bin)
-    .arg("version")
-    .output()
-    .map_err(|e| format!("ipvp version: {e}"))?;
-  let ipvp = String::from_utf8_lossy(&out.stdout)
-    .lines()
-    .next()
-    .unwrap_or("")
-    .trim()
-    .to_string();
-  if !out.status.success() || ipvp.is_empty() {
-    return Err(format!("ipvp version: {}", out.status));
-  }
+  let ipvp = cli::version_of(&app.paths.bin)?;
+  let path = std::env::var("PATH").unwrap_or_default();
+  let cli = cli::describe(&path, &cli::BREW_BINS, &app.paths.bin, &ipvp);
   Ok(Versions {
     app: env!("CARGO_PKG_VERSION").into(),
     ipvp,
+    cli,
   })
 }
 

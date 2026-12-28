@@ -95,6 +95,7 @@ button.icon-action .icon { width: 17px; height: 17px; }
 #notice.bad { color: var(--bad); }
 .warn { color: var(--warn); font-size: 12px; white-space: nowrap; }
 .warn.bad { color: var(--bad); white-space: normal; }
+.warn.versions { white-space: normal; }
 label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; margin: 4px 2px 8px; }
 label.check input { width: auto; }
 h3 { font-size: 13px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }
