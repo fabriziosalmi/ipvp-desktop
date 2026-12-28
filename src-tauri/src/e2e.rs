@@ -23,8 +23,10 @@
 //!                     under <heading>, does what a click on it does (a script
 //!                     cannot click a menu bar menu) and waits for its window
 //!   listen-share <port>
-//!                     presses the button the Share form offers for <port> and
-//!                     waits for a share on it
+//!                     presses the button the Share form offers for <port>, fails
+//!                     if that press alone shares it, then presses Share and waits
+//!                     for a share on it
+//!   scroll-end        scrolls the window to its end (for a capture of the lower part)
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
@@ -69,7 +71,7 @@ pub fn run(h: AppHandle, script: String) {
     let ok = match cmd {
       "share" => {
         eval(format!(
-          "document.getElementById('share-port').value={};document.getElementById('share-form').requestSubmit();",
+          "document.getElementById('share-name').value='web';document.getElementById('share-port').value={};document.getElementById('share-form').requestSubmit();",
           js_string(arg)
         ));
         wait_until(&|| app.procs.lock().is_ok_and(|mut p| !p.shares("").is_empty()))
@@ -266,6 +268,11 @@ pub fn run(h: AppHandle, script: String) {
           "document.getElementById('share-name').focus();\
            document.querySelector('#listening button[data-port=\"{port}\"]')?.click();"
         );
+        let submit = "document.getElementById('share-form').requestSubmit();";
+        let polls = || app.polls.load(std::sync::atomic::Ordering::SeqCst);
+        // A press only fills the form: after it the page has asked for two more
+        // snapshots (it ran the press and drew again) and nothing is shared yet.
+        let alone = std::cell::Cell::new(false);
         let shared = || {
           app
             .procs
@@ -275,9 +282,17 @@ pub fn run(h: AppHandle, script: String) {
         };
         let ok = wait_until(&|| {
           eval(press.clone());
+          let seen = polls();
+          wait_until(&|| polls() >= seen + 2);
+          if shared().is_some() {
+            alone.set(true);
+            return true;
+          }
+          eval(submit.into());
           std::thread::sleep(Duration::from_millis(500));
           shared().is_some()
         });
+        timing(&app, &format!("listen-share press alone shared: {}", alone.get()));
         timing(
           &app,
           &format!(
@@ -285,7 +300,7 @@ pub fn run(h: AppHandle, script: String) {
             shared().map(|s| s.service).unwrap_or_default()
           ),
         );
-        ok
+        ok && !alone.get()
       }
       "login-item" => {
         // Press the page's checkbox; on/off is the state it must end in.
@@ -295,6 +310,10 @@ pub fn run(h: AppHandle, script: String) {
           use tauri_plugin_autostart::ManagerExt;
           h.autolaunch().is_enabled().is_ok_and(|e| e == want)
         })
+      }
+      "scroll-end" => {
+        eval("window.scrollTo(0, document.body.scrollHeight);".into());
+        true
       }
       "hidden" => w.is_visible().is_ok_and(|v| !v),
       "wait" => {

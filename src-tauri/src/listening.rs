@@ -77,6 +77,19 @@ pub fn offer(found: Vec<(u32, String, u16)>, paths: &BTreeMap<u32, String>) -> V
     })
     .collect();
   out.sort_by_key(|l| l.port);
+  // Two ports of one program would get the same name, and the second share
+  // would be refused: each of them carries its port instead.
+  let mut count = BTreeMap::new();
+  for l in &out {
+    *count.entry(l.name.clone()).or_insert(0) += 1;
+  }
+  for l in &mut out {
+    if count[&l.name] > 1 {
+      let port = format!("-{}", l.port);
+      l.name.truncate(63 - port.len());
+      l.name = format!("{}{port}", l.name.trim_end_matches('-'));
+    }
+  }
   out
 }
 
@@ -143,6 +156,29 @@ p902\ncipvp\nf3\nn127.0.0.1:7358\np903\ncpython3.12\nf4\nn192.168.1.5:8000\nf6\n
       .collect();
     // 8002's pid has no path: a program ps did not find is not offered either.
     assert_eq!(names, vec![(3000, "node".into()), (19896, "code-helper-plugin".into())]);
+  }
+
+  #[test]
+  fn two_ports_of_one_program_are_offered_under_two_names() {
+    let lsof = "p1\ncbun\nf1\nn127.0.0.1:26688\np2\ncbun\nf1\nn127.0.0.1:45886\np3\ncnode\nf1\nn127.0.0.1:3000\n";
+    let long = "x".repeat(70);
+    let lsof = format!("{lsof}p4\nc{long}\nf1\nn127.0.0.1:4000\np5\nc{long}\nf1\nn127.0.0.1:4001\n");
+    let paths = (1..=5).map(|p| (p, format!("/opt/bin/p{p}"))).collect();
+    let names: Vec<String> = offer(parse(&lsof), &paths).into_iter().map(|l| l.name).collect();
+    let x = "x".repeat(58);
+    assert_eq!(
+      names,
+      [
+        "node".into(),
+        format!("{x}-4000"),
+        format!("{x}-4001"),
+        "bun-26688".into(),
+        "bun-45886".into()
+      ]
+    );
+    for n in &names {
+      assert_eq!(crate::names::label(n).as_deref(), Ok(n.as_str()));
+    }
   }
 
   #[test]
