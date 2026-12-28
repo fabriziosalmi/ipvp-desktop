@@ -166,9 +166,20 @@ async function refresh() {
     dot.className = up ? "dot ok" : "dot bad";
     $("headline").textContent = up ? "This Mac is on ipvp" : "ipvp is not answering";
     const net = s.net_id ? `private network ${s.net_id}` : "no private network";
-    const peers = up ? `${s.status.peers} peer${s.status.peers === 1 ? "" : "s"}` : "daemon stopped";
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    let peers = "daemon stopped";
+    let detail = "";
+    if (up && s.devices !== null) {
+      // Devices are counted from the services they publish; the peer count is
+      // addresses (each ipvp expose of this Mac counts too), so it stays a detail.
+      peers = s.devices ? `${plural(s.devices, "other device", "other devices")} sharing services` : "no other device sharing services";
+      detail = `${plural(s.status.peers, "peer address", "peer addresses")} answered in the last 2 minutes. A device that shares nothing is not counted.`;
+    } else if (up) {
+      peers = plural(s.status.peers, "peer", "peers");
+    }
     const owner = s.attached ? " · ipvp up started outside the app" : "";
     $("subline").textContent = `zone ${zone} · ${net} · ${peers}${owner}`;
+    $("subline").title = detail;
     if (!toldNotRestored && s.boot.not_restored.length) {
       toldNotRestored = true;
       notice(s.boot.not_restored.join(" · "), true);

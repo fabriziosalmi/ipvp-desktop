@@ -151,6 +151,20 @@ pub struct Services {
   pub services: Vec<Service>,
 }
 
+impl Services {
+  /// The devices other than this Mac (`zone`) that publish at least one service.
+  /// A device that publishes nothing is not in the list, so it is not counted.
+  pub fn other_devices(&self, zone: &str) -> usize {
+    let devices: std::collections::BTreeSet<&str> = self
+      .services
+      .iter()
+      .map(|s| s.root_zone.as_str())
+      .filter(|z| *z != zone)
+      .collect();
+    devices.len()
+  }
+}
+
 /// The services the daemon knows (ipvp 0.10.0 and later). None when it does not
 /// answer or is older. Names come from other devices of the network: only those
 /// the app would accept in its Open form reach the page.
@@ -902,6 +916,36 @@ mod tests {
     assert_eq!((shares.len(), shares[0].stopped.clone()), (1, None));
     assert!(procs.restart(&p, "web", "x").unwrap_err().contains("is running"));
     assert!(procs.restart(&p, "api", "x").unwrap_err().contains("is not shared"));
+  }
+
+  #[test]
+  fn devices_are_counted_once_each_and_this_mac_is_not_one_of_them() {
+    let svc = |name: &str, root: &str| Service {
+      name: name.into(),
+      root_zone: root.into(),
+      proto: "http".into(),
+      endpoints: vec![],
+    };
+    let mine = "aaaaaaaaaaaaaaaa";
+    let list = Services {
+      peers: 12,
+      services: vec![
+        svc("web.aaaaaaaaaaaaaaaa", mine),
+        svc("api.aaaaaaaaaaaaaaaa", mine),
+        svc("web.bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"),
+        svc("cam.dev.bbbbbbbbbbbbbbbb", "bbbbbbbbbbbbbbbb"),
+        svc("nas.cccccccccccccccc", "cccccccccccccccc"),
+      ],
+    };
+    assert_eq!(list.other_devices(mine), 2);
+    assert_eq!(
+      Services {
+        peers: 3,
+        services: vec![]
+      }
+      .other_devices(mine),
+      0
+    );
   }
 
   #[test]
