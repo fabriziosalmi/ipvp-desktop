@@ -167,6 +167,14 @@ outside the app, presses Restart in the window and checks the name through the p
 PR #12 (commit `fada30b`), one run on the laptop and three on a Mac mini passed: the window showed `ipvp expose was
 killed (signal 9)`, Restart started a new `ipvp expose` on the same port, and the proxy served the local page.
 
+### A closed stdout
+
+The app writes its log lines through one macro that drops a write error, and clippy refuses `println!` and
+`eprintln!` in the app's code. `println!` panics when stdout is a pipe whose reader has gone, as in a run from a
+terminal piped into `head`, and a panic in a WebKit callback aborts the app: a run of the 0.4.1 DMG's binary piped
+into `head -1` ended that way. `scripts/closed-stdout.sh` starts a debug build with its stdout a pipe already
+closed, shares a web server, opens it and exports the zone_id (C1-C4), and requires the app to still run afterwards.
+
 ### Device names
 
 `scripts/device-names.sh` gives another device a name in the window of a second debug instance, quits it,
@@ -228,6 +236,7 @@ scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…, Add a device…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
+scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)

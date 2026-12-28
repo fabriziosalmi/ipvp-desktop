@@ -293,6 +293,9 @@ CASES = [
     ("B87", "new peers are refused while ipvp up was started outside the app",
      "src-tauri/src/reach.rs", "  if new_peers && attached {", "  if false {",
      "reach::tests::new_peers_start_the_daemon_again_and_are_refused_when_the_app_did_not_start_it"),
+    ("B88", "a line printed into a closed stdout does not end the app",
+     "src-tauri/src/lib.rs", "    let _ = writeln!(std::io::stdout(), $($arg)*);\n", "    std::println!($($arg)*);\n",
+     "sh:scripts/closed-stdout.sh"),
 ]
 
 
