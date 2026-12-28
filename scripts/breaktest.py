@@ -245,6 +245,18 @@ CASES = [
     ("B71", "two ports of one program are offered under two names",
      "src-tauri/src/listening.rs", "    if count[&l.name] > 1 {", "    if count[&l.name] > 9 {",
      "listening::tests::two_ports_of_one_program_are_offered_under_two_names"),
+    ("B72", "the first line of the menu says when ipvp does not answer",
+     "src-tauri/src/tray.rs", "  if !s.up {", "  if false {",
+     "tray::tests::the_first_line_says_where_this_mac_stands"),
+    ("B73", "the first line of the menu counts the other devices",
+     "src-tauri/src/lib.rs", "    devices: net.as_ref().zip(zone).map(|(n, z)| n.other_devices(z)),", "    devices: None,",
+     "sh:scripts/tray-menu.sh"),
+    ("B74", "Share a local service… of the menu shows the window",
+     "src-tauri/src/lib.rs", "    tray::SHARE | tray::PAIR => {\n      show_main(h);\n", "    tray::SHARE | tray::PAIR => {\n",
+     "sh:scripts/tray-menu.sh"),
+    ("B75", "Copy zone ID of the menu hands the zone_id to the clipboard",
+     "src-tauri/src/lib.rs", "        && let Err(e) = copy(&zone)", "        && let Err(e) = copy(\"\")",
+     "sh:scripts/tray-menu.sh"),
 ]
 
 

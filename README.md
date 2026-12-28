@@ -55,9 +55,12 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
 - **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color. Its menu
-  lists the services of the network under the name of their device, this Mac first, as the window does; an entry
-  opens the service in its window, and an error is said in the main window. The menu lists at most 15 services
-  and says how many more the window has. Every 2 seconds the app sets it again if the list has changed.
+  starts with where this Mac stands, in the words of the window's header (`This Mac is on ipvp · 1 other device
+  shares services`, `ipvp is not answering`, `Starting ipvp`), and Copy zone ID. Then it lists the services of
+  the network under the name of their device, this Mac first, as the window does; an entry opens the service in
+  its window, and an error is said in the main window. The menu lists at most 15 services and says how many more
+  the window has. Share a local service… and Add a device… open the window on that part of the page; Show IPVP
+  and Quit IPVP end the menu. Every 2 seconds the app sets it again if any of it has changed.
 - **Quit**: stops every ipvp process the app started, also on SIGTERM, SIGINT or SIGHUP. After a crash, the next
   launch from the same place stops the processes the previous one left behind: a pid is stopped only while its
   command line is the bundled ipvp's exact path.
@@ -210,7 +213,7 @@ scripts/login-item.sh                 # start at login, end to end, in a tempora
 scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/device-names.sh               # Rename a device, kept after a restart
-scripts/tray-menu.sh                  # the menu bar menu lists and opens a service
+scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
@@ -227,7 +230,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
   in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
-  `scripts/tray-menu.sh` does not see the menu macOS draws.
+  `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
+  clipboard command through a stand-in for `pbcopy`, and that Share a local service… shows the window, not where
+  the page puts the focus.
 - No automated check covers leaving an already shared port out of the Listening buttons.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.

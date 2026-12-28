@@ -389,8 +389,22 @@ const TRAY: &str = "main";
 /// What a click on an entry of the menu bar menu does.
 fn on_menu(h: &AppHandle, id: &str) {
   match id {
-    "open" => show_main(h),
-    "quit" => h.exit(0),
+    tray::SHOW => show_main(h),
+    tray::QUIT => h.exit(0),
+    tray::COPY_ZONE => {
+      let zone = h.state::<App>().boot.lock().ok().and_then(|b| b.zone_id.clone());
+      if let Some(zone) = zone
+        && let Err(e) = copy(&zone)
+      {
+        show_main(h);
+        let _ = h.emit_to("main", "notice", format!("The zone ID was not copied: {e}"));
+      }
+    }
+    // The window opens on the part of the page the entry names.
+    tray::SHARE | tray::PAIR => {
+      show_main(h);
+      let _ = h.emit_to("main", "focus", id);
+    }
     _ => {
       if let Some(name) = id.strip_prefix(tray::OPEN_PREFIX) {
         let (h, name) = (h.clone(), name.to_string());
@@ -406,14 +420,48 @@ fn on_menu(h: &AppHandle, id: &str) {
   }
 }
 
-/// Sets the menu bar menu again when the services, or the names of their
-/// devices, have changed since it was last set.
+/// Puts text on the clipboard of this Mac. In a debug build IPVP_DESKTOP_PBCOPY
+/// names another command, so a script checks the copy without the real clipboard.
+fn copy(text: &str) -> Result<(), String> {
+  use std::io::Write;
+  #[cfg(debug_assertions)]
+  let cmd = std::env::var("IPVP_DESKTOP_PBCOPY").unwrap_or_else(|_| "/usr/bin/pbcopy".into());
+  #[cfg(not(debug_assertions))]
+  let cmd = "/usr/bin/pbcopy";
+  let mut child = std::process::Command::new(&cmd)
+    .stdin(std::process::Stdio::piped())
+    .spawn()
+    .map_err(|e| format!("pbcopy: {e}"))?;
+  child
+    .stdin
+    .take()
+    .ok_or("pbcopy: no input")?
+    .write_all(text.as_bytes())
+    .map_err(|e| format!("pbcopy: {e}"))?;
+  match child.wait() {
+    Ok(st) if st.success() => Ok(()),
+    Ok(st) => Err(format!("pbcopy: {st}")),
+    Err(e) => Err(format!("pbcopy: {e}")),
+  }
+}
+
+/// Sets the menu bar menu again when where this Mac stands, the services, or
+/// the names of their devices have changed since it was last set.
 fn refresh_tray(h: &AppHandle) {
   let app = h.state::<App>();
-  let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone());
+  let boot = app.boot.lock().map(|b| b.clone()).unwrap_or_default();
   let net = daemon::services(&app.paths.ports);
   let names = app.device_names.lock().map(|n| n.clone()).unwrap_or_default();
-  let items = tray::model(net.as_ref(), zone.as_deref(), &names);
+  let zone = boot.zone_id.as_deref();
+  let state = tray::State {
+    started: boot.done,
+    error: boot.error.is_some(),
+    up: daemon::status(&app.paths.ports).is_some(),
+    zone,
+    net: boot.net_id.is_some(),
+    devices: net.as_ref().zip(zone).map(|(n, z)| n.other_devices(z)),
+  };
+  let items = tray::full(&state, net.as_ref(), &names);
   let Ok(mut last) = app.tray_items.lock() else { return };
   if *last == items {
     return;
@@ -521,7 +569,10 @@ pub fn run() {
       });
 
       TrayIconBuilder::with_id(TRAY)
-        .menu(&tray::menu(a.handle(), &[])?)
+        .menu(&tray::menu(
+          a.handle(),
+          &tray::full(&tray::State::default(), None, &Default::default()),
+        )?)
         .tooltip("IPVP")
         // Black on transparent, drawn by macOS in the menu bar's own color.
         .icon(tray_icon())

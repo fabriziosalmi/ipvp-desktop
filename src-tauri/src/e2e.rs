@@ -22,6 +22,11 @@
 //!                     once the menu bar menu lists web.<zone_id in <dir>/zone>
 //!                     under <heading>, does what a click on it does (a script
 //!                     cannot click a menu bar menu) and waits for its window
+//!   tray-status <text>
+//!                     passes once the first line of the menu bar menu is <text>
+//!   tray-action <id>  once the menu bar menu has the entry <id> (copy-zone, share,
+//!                     pair), does what a click on it does; share and pair pass
+//!                     once the main window is on screen
 //!   listen-share <port>
 //!                     presses the button the Share form offers for <port>, fails
 //!                     if that press alone shares it, then presses Share and waits
@@ -248,6 +253,34 @@ pub fn run(h: AppHandle, script: String) {
           crate::on_menu(&h, &format!("{}{name}", crate::tray::OPEN_PREFIX));
         }
         listed && wait_until(&|| h.webview_windows().keys().any(|l| l.starts_with("svc-")))
+      }
+      "tray-status" => {
+        let first = || {
+          app.tray_items.lock().ok().and_then(|i| match i.first() {
+            Some(crate::tray::Item::Note(t)) => Some(t.clone()),
+            _ => None,
+          })
+        };
+        let ok = wait_until(&|| first().as_deref() == Some(arg));
+        timing(&app, &format!("tray status {:?}", first().unwrap_or_default()));
+        ok
+      }
+      "tray-action" => {
+        use crate::tray::Item;
+        let listed = wait_until(&|| {
+          app
+            .tray_items
+            .lock()
+            .is_ok_and(|i| i.iter().any(|it| matches!(it, Item::Action { id, .. } if id == arg)))
+        });
+        if listed {
+          crate::on_menu(&h, arg);
+        }
+        listed
+          && match arg {
+            crate::tray::SHARE | crate::tray::PAIR => wait_until(&|| w.is_visible().unwrap_or(false)),
+            _ => true,
+          }
       }
       "listen-share" => {
         let port: u16 = arg.parse().unwrap_or(0);
