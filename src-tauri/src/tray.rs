@@ -1,6 +1,7 @@
-//! The menu of the menu bar icon: Open IPVP, the services of the network by
-//! device, and Quit. `model` is the menu as data, so it is tested without a menu
-//! bar; `menu` builds it.
+//! The menu of the menu bar icon: a line that says where this Mac stands and
+//! copies its zone_id, the services of the network by device, shortcuts into the
+//! window, Show IPVP and Quit. `full` is the menu as data, so it is tested
+//! without a menu bar; `menu` builds it.
 
 use crate::daemon::Services;
 use crate::names;
@@ -14,6 +15,13 @@ pub const MAX_SERVICES: usize = 15;
 /// The id of a menu entry that opens a service starts with this.
 pub const OPEN_PREFIX: &str = "svc:";
 
+/// The ids of the entries that are not services.
+pub const COPY_ZONE: &str = "copy-zone";
+pub const SHARE: &str = "share";
+pub const PAIR: &str = "pair";
+pub const SHOW: &str = "open";
+pub const QUIT: &str = "quit";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
   /// A line that says something and does nothing.
@@ -23,7 +31,81 @@ pub enum Item {
     name: String,
     label: String,
   },
+  /// An entry that does something other than open a service.
+  Action {
+    id: String,
+    label: String,
+  },
   Separator,
+}
+
+/// Where this Mac stands, for the first line of the menu.
+#[derive(Default)]
+pub struct State<'a> {
+  /// The app's start has ended, well or not.
+  pub started: bool,
+  /// It ended with an error.
+  pub error: bool,
+  /// The daemon answers.
+  pub up: bool,
+  pub zone: Option<&'a str>,
+  /// This Mac is in a private network.
+  pub net: bool,
+  /// Other devices that share a service, when the daemon lists services.
+  pub devices: Option<usize>,
+}
+
+/// The first line of the menu, in the words of the window's header.
+pub fn status_line(s: &State) -> String {
+  const ON: &str = "This Mac is on ipvp";
+  if s.error {
+    return "ipvp did not start".into();
+  }
+  if !s.started {
+    return "Starting ipvp".into();
+  }
+  if !s.up {
+    return "ipvp is not answering".into();
+  }
+  if !s.net {
+    return format!("{ON} · no private network");
+  }
+  match s.devices {
+    Some(0) => format!("{ON} · no other device shares services"),
+    Some(1) => format!("{ON} · 1 other device shares services"),
+    Some(n) => format!("{ON} · {n} other devices share services"),
+    None => ON.into(),
+  }
+}
+
+fn action(id: &str, label: &str) -> Item {
+  Item::Action {
+    id: id.into(),
+    label: label.into(),
+  }
+}
+
+/// The whole menu: the state of this Mac and Copy zone ID, the services, the
+/// shortcuts into the window, Show IPVP and Quit.
+pub fn full(state: &State, net: Option<&Services>, names: &BTreeMap<String, String>) -> Vec<Item> {
+  let mut items = vec![Item::Note(status_line(state))];
+  if let Some(z) = state.zone {
+    items.push(action(COPY_ZONE, &format!("Copy zone ID ({z})")));
+  }
+  items.push(Item::Separator);
+  let services = model(net, state.zone, names);
+  if !services.is_empty() {
+    items.extend(services);
+    items.push(Item::Separator);
+  }
+  items.extend([
+    action(SHARE, "Share a local service…"),
+    action(PAIR, "Add a device…"),
+    Item::Separator,
+    action(SHOW, "Show IPVP"),
+    action(QUIT, "Quit IPVP"),
+  ]);
+  items
 }
 
 /// The device a service belongs to, as the window names it.
@@ -85,24 +167,20 @@ pub fn model(net: Option<&Services>, zone: Option<&str>, names: &BTreeMap<String
   items
 }
 
-/// Open IPVP, the services, Quit.
+/// The menu of `full`'s items.
 pub fn menu<R: Runtime>(h: &AppHandle<R>, items: &[Item]) -> tauri::Result<Menu<R>> {
-  let mut b = MenuBuilder::new(h).item(&MenuItemBuilder::with_id("open", "Open IPVP").build(h)?);
-  if !items.is_empty() {
-    b = b.separator();
-  }
+  let mut b = MenuBuilder::new(h);
   for it in items {
     b = match it {
       Item::Note(text) => b.item(&MenuItemBuilder::new(text).enabled(false).build(h)?),
       Item::Service { name, label } => {
         b.item(&MenuItemBuilder::with_id(format!("{OPEN_PREFIX}{name}"), format!("    {label}")).build(h)?)
       }
+      Item::Action { id, label } => b.item(&MenuItemBuilder::with_id(id, label).build(h)?),
       Item::Separator => b.separator(),
     };
   }
-  b.separator()
-    .item(&MenuItemBuilder::with_id("quit", "Quit IPVP").build(h)?)
-    .build()
+  b.build()
 }
 
 #[cfg(test)]
@@ -179,6 +257,103 @@ mod tests {
     assert!(
       model(None, Some(ME), &BTreeMap::new()).is_empty(),
       "no list: no services part"
+    );
+  }
+
+  #[test]
+  fn the_first_line_says_where_this_mac_stands() {
+    let on = |devices| State {
+      started: true,
+      up: true,
+      zone: Some(ME),
+      net: true,
+      devices,
+      ..Default::default()
+    };
+    for (state, want) in [
+      (State::default(), "Starting ipvp"),
+      (
+        State {
+          started: true,
+          error: true,
+          ..Default::default()
+        },
+        "ipvp did not start",
+      ),
+      (
+        State {
+          started: true,
+          ..Default::default()
+        },
+        "ipvp is not answering",
+      ),
+      (
+        State {
+          net: false,
+          ..on(Some(2))
+        },
+        "This Mac is on ipvp · no private network",
+      ),
+      (on(Some(0)), "This Mac is on ipvp · no other device shares services"),
+      (on(Some(1)), "This Mac is on ipvp · 1 other device shares services"),
+      (on(Some(3)), "This Mac is on ipvp · 3 other devices share services"),
+      (on(None), "This Mac is on ipvp"),
+    ] {
+      assert_eq!(status_line(&state), want);
+    }
+  }
+
+  #[test]
+  fn the_menu_has_the_state_then_the_services_then_the_shortcuts() {
+    let state = State {
+      started: true,
+      up: true,
+      zone: Some(ME),
+      net: true,
+      devices: Some(1),
+      ..Default::default()
+    };
+    let n = net(&[(&format!("nas.{B}"), B)]);
+    let names = BTreeMap::new();
+    let ids = |items: &[Item]| -> Vec<String> {
+      items
+        .iter()
+        .map(|i| match i {
+          Item::Note(t) => format!("note {t}"),
+          Item::Service { name, .. } => format!("svc {name}"),
+          Item::Action { id, label } => format!("{id} {label}"),
+          Item::Separator => "-".into(),
+        })
+        .collect()
+    };
+    assert_eq!(
+      ids(&full(&state, Some(&n), &names)),
+      [
+        "note This Mac is on ipvp · 1 other device shares services".to_string(),
+        format!("copy-zone Copy zone ID ({ME})"),
+        "-".into(),
+        format!("note Device {B}"),
+        format!("svc nas.{B}"),
+        "-".into(),
+        "share Share a local service…".into(),
+        "pair Add a device…".into(),
+        "-".into(),
+        "open Show IPVP".into(),
+        "quit Quit IPVP".into(),
+      ]
+    );
+    // Before the start ends there is no zone_id to copy and no list of services.
+    assert_eq!(
+      ids(&full(&State::default(), None, &names)),
+      [
+        "note Starting ipvp",
+        "-",
+        "share Share a local service…",
+        "pair Add a device…",
+        "-",
+        "open Show IPVP",
+        "quit Quit IPVP"
+      ]
     );
   }
 

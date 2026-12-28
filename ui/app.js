@@ -77,6 +77,13 @@ function notice(text, bad = false) {
 // An error of an Open pressed in the menu bar menu.
 window.__TAURI__.event.listen("notice", (e) => notice(String(e.payload), true));
 
+// Share a local service… and Add a device… of the menu bar menu open the window here.
+window.__TAURI__.event.listen("focus", (e) => {
+  const el = e.payload === "pair" ? $("pair-show") : $("share-name");
+  el.scrollIntoView({ block: "center" });
+  el.focus();
+});
+
 function busy(form, on) {
   for (const b of form.querySelectorAll("button")) b.disabled = on;
 }

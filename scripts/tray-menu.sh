@@ -9,6 +9,11 @@
 #
 #   M1  B's menu lists web.<zone of A> under "mini2"
 #   M2  the entry opened a window of B that loaded the service: one request to A's server
+#   M3  the first line of B's menu says it is on ipvp and that 1 other device shares services
+#   M4  on A, started hidden, Share a local service… puts the window on screen
+#   M5  Copy zone ID hands B's zone_id to the clipboard command: B runs with
+#       IPVP_DESKTOP_PBCOPY (debug builds only) set to a script that writes to a
+#       file, so the clipboard of this Mac is not touched
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,14 +48,17 @@ port=18087
 (cd "$work/www" && exec python3 -m http.server "$port" --bind 127.0.0.1) > "$work/www.log" 2>&1 &
 pids+=($!)
 IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=14000 \
-  IPVP_DESKTOP_E2E="share $port; export $work/x; wait 120000" "$app" --autostart > "$work/a.log" 2>&1 &
+  IPVP_DESKTOP_E2E="share $port; export $work/x; hidden; tray-action share; wait 120000" "$app" --autostart > "$work/a.log" 2>&1 &
 pids+=($!)
 n=300; until [ -s "$work/x/pairing" ]; do n=$((n - 1)); [ "$n" -gt 0 ] || { cat "$work/a.log"; exit 1; }; sleep 0.1; done
 cp "$work/x/pairing" "$work/y/pairing"; chmod 600 "$work/y/pairing"
 cp "$work/x/zone" "$work/y/zone"
 
-IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=24000 \
-  IPVP_DESKTOP_E2E="join $work/y; rename-device $work/y mini2; tray-open $work/y mini2; wait 60000" \
+mkdir -p "$work/z"; chmod 700 "$work/z"
+printf '#!/bin/sh\ncat > "%s"\n' "$work/clip" > "$work/pbcopy"; chmod 700 "$work/pbcopy"
+status="This Mac is on ipvp · 1 other device shares services"
+IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=24000 IPVP_DESKTOP_PBCOPY="$work/pbcopy" \
+  IPVP_DESKTOP_E2E="join $work/y; rename-device $work/y mini2; tray-open $work/y mini2; tray-status $status; tray-action copy-zone; export $work/z; wait 60000" \
   "$app" > "$work/b.log" 2>&1 &
 pids+=($!)
 wait_line 120 "e2e tray-open .* (done|FAILED)" "$work/b.log" || true
@@ -62,4 +70,14 @@ sleep 1
 got="$(grep -c 'GET /' "$work/www.log" || true)"
 ok=1; if grep -Eq "e2e tray-open .* done" "$work/b.log" && [ "$got" = 1 ]; then ok=0; fi
 check M2 $ok "the menu entry opened the service in a window of B ($got request(s) to A's server)"
+wait_line 40 "e2e tray-status .* (done|FAILED)" "$work/b.log" || true
+ok=1; grep -q "e2e tray-status $status done" "$work/b.log" && ok=0
+check M3 $ok "B's menu starts with: $(sed -n 's/^TIMING tray status "\(.*\)" [0-9]*ms$/\1/p' "$work/b.log" | tail -1)"
+wait_line 40 "e2e tray-action share (done|FAILED)" "$work/a.log" || true
+ok=1
+if grep -q "e2e hidden done" "$work/a.log" && grep -q "e2e tray-action share done" "$work/a.log"; then ok=0; fi
+check M4 $ok "A started hidden, and Share a local service… put its window on screen"
+wait_line 40 "e2e export $work/z (done|FAILED)" "$work/b.log" || true
+ok=1; if [ -s "$work/z/zone" ] && [ "$(cat "$work/clip" 2>/dev/null)" = "$(cat "$work/z/zone")" ]; then ok=0; fi
+check M5 $ok "Copy zone ID handed B's zone_id to the clipboard command"
 exit "$fail"
