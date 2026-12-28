@@ -130,7 +130,9 @@ launch after Stop shared nothing.
 ### A share that stops on its own
 
 `scripts/stopped-share.sh` shares a web server from a debug build, kills its `ipvp expose` with `kill -9` from
-outside the app, presses Restart in the window and checks the name through the proxy (S1-S4).
+outside the app, presses Restart in the window and checks the name through the proxy (S1-S4). On the branch of
+PR #12 (commit `fada30b`), one run on the laptop and three on a Mac mini passed: the window showed `ipvp expose was
+killed (signal 9)`, Restart started a new `ipvp expose` on the same port, and the proxy served the local page.
 
 ### Start at login
 
