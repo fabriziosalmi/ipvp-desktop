@@ -92,6 +92,19 @@
       </div>
     </section>
 
+    <section aria-labelledby="reach-h">
+      <h2 id="reach-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>Away from this network</h2>
+      <p class="muted">With Tailscale on your devices, they reach what this Mac shares from any network.</p>
+      <form id="reach-form">
+        <label class="check"><input id="reach-tailnet" type="checkbox"> Publish this Mac's Tailscale addresses with each share</label>
+        <label>Peers<input id="reach-peers" placeholder="100.101.102.103" autocomplete="off" spellcheck="false"></label>
+        <p class="muted hint">The Tailscale address of another device of this network, so the two find each other without the local network. Separate several with commas.</p>
+        <div class="row">
+          <button id="reach-save" type="submit" class="secondary">Save</button>
+        </div>
+      </form>
+    </section>
+
     <section aria-labelledby="app-h">
       <h2 id="app-h"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>This app</h2>
       <label class="check"><input id="login-item" type="checkbox"> Start IPVP at login, in the menu bar</label>

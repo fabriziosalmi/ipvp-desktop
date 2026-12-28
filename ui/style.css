@@ -103,3 +103,5 @@ h3 { font-size: 13px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }
 .device-head form { flex: 1; }
 #net-empty { text-align: center; padding: 6px 0; }
 #net-empty:empty { display: none; }
+#reach-form { display: flex; flex-direction: column; gap: 6px; }
+#reach-form .hint { margin: 0 2px; font-size: 12px; }

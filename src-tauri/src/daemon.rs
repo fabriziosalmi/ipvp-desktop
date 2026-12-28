@@ -312,6 +312,54 @@ pub struct Processes {
   shares: BTreeMap<String, Share>,
   /// Lists the pids of our children, so a launch after a crash can stop them.
   pidfile: Option<PathBuf>,
+  /// The Settings that change the arguments of `ipvp up` and `ipvp expose`.
+  pub reach: crate::reach::Settings,
+}
+
+/// The arguments of `ipvp up`: this app's ports, multicast, the net_key once
+/// there is one, and the peers of Settings.
+fn up_args(p: &Paths, reach: &crate::reach::Settings) -> Vec<String> {
+  let mut args: Vec<String> = vec![
+    "up".into(),
+    "--mcast".into(),
+    "--ctrl".into(),
+    format!(":{}", p.ports.ctrl),
+    "--dns".into(),
+    format!("127.0.0.1:{}", p.ports.dns),
+    "--proxy".into(),
+    format!("127.0.0.1:{}", p.ports.proxy),
+    "--metrics".into(),
+    format!("127.0.0.1:{}", p.ports.metrics),
+  ];
+  let nk = p.net_key();
+  if nk.is_file() {
+    args.extend(["--net-key".into(), nk.to_string_lossy().into_owned()]);
+  }
+  if !reach.peers.is_empty() {
+    args.extend(["--peers".into(), reach.peers.join(",")]);
+  }
+  args
+}
+
+/// The arguments of `ipvp expose` for 127.0.0.1:<port>: the record goes straight
+/// to this Mac's daemon, whatever its ports, and with the Tailscale switch on it
+/// also names this Mac's Tailscale addresses.
+fn expose_args(p: &Paths, reach: &crate::reach::Settings, service: &str, port: u16) -> Vec<String> {
+  let mut args: Vec<String> = vec![
+    "expose".into(),
+    "--service".into(),
+    service.into(),
+    "--to".into(),
+    format!("127.0.0.1:{port}"),
+    "--net-key".into(),
+    p.net_key().to_string_lossy().into_owned(),
+    "--peers".into(),
+    format!("127.0.0.1:{}", p.ports.ctrl),
+  ];
+  if reach.tailnet {
+    args.push("--tailnet".into());
+  }
+  args
 }
 
 /// Stops the ipvp processes a previous run of the app left behind (it crashed or
@@ -388,27 +436,8 @@ impl Processes {
       self.attached = true;
       return Ok(());
     }
-    let ctrl = format!(":{}", p.ports.ctrl);
-    let dns = format!("127.0.0.1:{}", p.ports.dns);
-    let proxy = format!("127.0.0.1:{}", p.ports.proxy);
-    let metrics = format!("127.0.0.1:{}", p.ports.metrics);
-    let mut args = vec![
-      "up",
-      "--mcast",
-      "--ctrl",
-      &ctrl,
-      "--dns",
-      &dns,
-      "--proxy",
-      &proxy,
-      "--metrics",
-      &metrics,
-    ];
-    let nk = p.net_key();
-    let nk_s = nk.to_string_lossy().to_string();
-    if nk.is_file() {
-      args.extend(["--net-key", &nk_s]);
-    }
+    let args = up_args(p, &self.reach);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // Append: a process from a previous run may still hold the file open.
     let logf = std::fs::OpenOptions::new()
       .create(true)
@@ -458,22 +487,10 @@ impl Processes {
     if self.shares.contains_key(service) {
       return Err(format!("{service} is already shared"));
     }
-    let to = format!("127.0.0.1:{port}");
-    let nk = p.net_key().to_string_lossy().to_string();
-    // Hand the record straight to this Mac's daemon, whatever its ports.
-    let peer = format!("127.0.0.1:{}", p.ports.ctrl);
+    let args = expose_args(p, &self.reach, service, port);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut child = p
-      .command(&[
-        "expose",
-        "--service",
-        service,
-        "--to",
-        &to,
-        "--net-key",
-        &nk,
-        "--peers",
-        &peer,
-      ])
+      .command(&args)
       .stdin(Stdio::null())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
@@ -623,6 +640,37 @@ impl Processes {
         Err(e)
       }
     }
+  }
+
+  /// Starts again, with the current Settings, every share that runs, and with
+  /// `daemon` the daemon before them. A share that does not start again stays on
+  /// the list, stopped, with why; each comes back as a sentence for the window.
+  pub fn restart_running(&mut self, p: &Paths, log: &Path, zone: &str, daemon: bool) -> Result<Vec<String>, String> {
+    self.shares(zone);
+    let running: Vec<String> = self
+      .shares
+      .iter()
+      .filter(|(_, s)| s.ended.is_none())
+      .map(|(k, _)| k.clone())
+      .collect();
+    for k in &running {
+      if let Some(s) = self.shares.get_mut(k) {
+        stop(&mut s.child);
+        s.ended = Some("stopped to apply the new settings".into());
+      }
+    }
+    self.save_pids();
+    if daemon {
+      self.stop_daemon();
+      self.start_daemon(p, log)?;
+    }
+    let mut failed = Vec::new();
+    for k in &running {
+      if let Err(e) = self.restart(p, k, zone) {
+        failed.push(format!("{k} was not shared again: {e}"));
+      }
+    }
+    Ok(failed)
   }
 
   /// The share published as `name`, marked idle: Open found nothing behind it.
@@ -916,6 +964,76 @@ mod tests {
     assert_eq!((shares.len(), shares[0].stopped.clone()), (1, None));
     assert!(procs.restart(&p, "web", "x").unwrap_err().contains("is running"));
     assert!(procs.restart(&p, "api", "x").unwrap_err().contains("is not shared"));
+  }
+
+  #[test]
+  fn the_daemon_gets_the_peers_of_settings_and_each_share_the_tailscale_switch() {
+    let home = crate::testutil::tmpdir("args");
+    let p = fake_ipvp(&home, "exit 0\n");
+    let mut r = crate::reach::Settings::default();
+    let up = up_args(&p, &r);
+    assert!(!up.contains(&"--peers".to_string()), "no peers set, yet: {up:?}");
+    assert!(!expose_args(&p, &r, "web", 3000).contains(&"--tailnet".to_string()));
+    r.tailnet = true;
+    r.peers = vec!["100.1.1.1:7357".into(), "[fd7a:115c:a1e0::1]:7357".into()];
+    let up = up_args(&p, &r);
+    let at = up.iter().position(|a| a == "--peers").expect("--peers missing");
+    assert_eq!(up[at + 1], "100.1.1.1:7357,[fd7a:115c:a1e0::1]:7357");
+    let ex = expose_args(&p, &r, "web", 3000);
+    assert!(ex.contains(&"--tailnet".to_string()), "{ex:?}");
+    // The record still goes to this Mac's daemon first.
+    let at = ex.iter().position(|a| a == "--peers").unwrap();
+    assert_eq!(ex[at + 1], format!("127.0.0.1:{}", p.ports.ctrl));
+    let _ = std::fs::remove_dir_all(&home);
+  }
+
+  #[test]
+  fn new_settings_start_every_running_share_again_and_leave_a_stopped_one_stopped() {
+    let home = crate::testutil::tmpdir("reshare");
+    let p = fake_ipvp(
+      &home,
+      "echo \"$*\" >> \"$HOME/args\"\n\
+       echo '✓ exposing ipvp://x -> 127.0.0.1:1'\n\
+       case \"$*\" in *'--service old '*) sleep 0.2; exit 1;; esac\n\
+       exec sleep 30\n",
+    );
+    let mut c = Cleanup(Processes::default(), home.clone());
+    let procs = &mut c.0;
+    for s in ["web", "api", "old"] {
+      procs.share(&p, s, free_port(), "x").unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !procs
+      .shares("x")
+      .iter()
+      .any(|s| s.service == "old" && s.stopped.is_some())
+    {
+      assert!(Instant::now() < deadline, "old never showed as stopped");
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid = |procs: &Processes, k: &str| procs.shares[k].child.id();
+    let before = (pid(procs, "web"), pid(procs, "api"));
+    procs.reach.tailnet = true;
+    let failed = procs.restart_running(&p, &home.join("up.log"), "x", false).unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_ne!(
+      (pid(procs, "web"), pid(procs, "api")),
+      before,
+      "the running shares were not started again"
+    );
+    let args = std::fs::read_to_string(home.join("args")).unwrap();
+    let again: Vec<&str> = args.lines().skip(3).collect();
+    assert_eq!(again.len(), 2, "started again: {again:?}");
+    assert!(again.iter().all(|a| a.contains("--tailnet")), "{again:?}");
+    let shares = procs.shares("x");
+    let old = shares.iter().find(|s| s.service == "old").unwrap();
+    assert!(old.stopped.is_some(), "the stopped share was started again");
+    assert!(
+      shares
+        .iter()
+        .filter(|s| s.service != "old")
+        .all(|s| s.stopped.is_none())
+    );
   }
 
   #[test]

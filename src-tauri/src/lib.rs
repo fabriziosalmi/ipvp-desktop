@@ -5,6 +5,7 @@ mod e2e;
 mod identity;
 mod listening;
 mod names;
+mod reach;
 mod saved;
 #[cfg(test)]
 mod testutil;
@@ -82,11 +83,10 @@ fn boot(app: &App) {
     }
     let created = daemon::ensure_identity(&app.paths)?;
     let id = daemon::identity(&app.paths)?;
-    app
-      .procs
-      .lock()
-      .map_err(|e| e.to_string())?
-      .start_daemon(&app.paths, &app.log)?;
+    let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
+    procs.reach = reach::load(&reach::path(&app.paths.dir()));
+    procs.start_daemon(&app.paths, &app.log)?;
+    drop(procs);
     Ok((created, id))
   })();
   let mut b = app.boot.lock().expect("boot lock");
@@ -265,6 +265,52 @@ fn restart_share(app: State<'_, App>, service: String) -> Result<ShareInfo, Stri
     .restart(&app.paths, &service, &zone)?;
   timing(&app, &format!("restarted {}", info.name));
   Ok(info)
+}
+
+/// How this Mac is reached from other networks, as Settings shows it.
+// Off the main thread: it can wait for a lock that boot or another command holds.
+#[tauri::command(async)]
+fn reach_settings(app: State<'_, App>) -> Result<reach::Settings, String> {
+  Ok(app.procs.lock().map_err(|e| e.to_string())?.reach.clone())
+}
+
+#[derive(Serialize)]
+struct Applied {
+  #[serde(flatten)]
+  reach: reach::Settings,
+  /// The shares that did not start again, each as a sentence.
+  failed: Vec<String>,
+}
+
+/// Saves the Settings of Tailscale and peers and applies them: the shares that
+/// run start again with `--tailnet` or without it, and new peers start the
+/// daemon again first. Nothing changes when the field is refused.
+// Off the main thread: it starts processes and waits for them.
+#[tauri::command(async)]
+fn set_reach(app: State<'_, App>, tailnet: bool, peers: String) -> Result<Applied, String> {
+  let new = reach::Settings {
+    tailnet,
+    peers: reach::peers(&peers)?,
+  };
+  let zone = zone(&app)?;
+  let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
+  let Some(new_peers) = reach::plan(&procs.reach, &new, procs.attached)? else {
+    return Ok(Applied {
+      reach: new,
+      failed: vec![],
+    });
+  };
+  reach::save(&reach::path(&app.paths.dir()), &new)?;
+  procs.reach = new.clone();
+  let failed = procs.restart_running(&app.paths, &app.log, &zone, new_peers)?;
+  for f in &failed {
+    println!("{f}");
+  }
+  timing(
+    &app,
+    &format!("reach applied tailnet={} peers={}", new.tailnet, new.peers.len()),
+  );
+  Ok(Applied { reach: new, failed })
 }
 
 // Off the main thread: it can wait for a lock that boot or another command holds.
@@ -546,6 +592,8 @@ pub fn run() {
       pairing,
       join,
       versions,
+      reach_settings,
+      set_reach,
       e2e_report
     ])
     .setup(move |a| {
