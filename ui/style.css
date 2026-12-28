@@ -50,6 +50,8 @@ button:disabled { opacity: .5; cursor: default; }
 .list li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .list li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .mono { font-family: ui-monospace, Menlo, monospace; }
+.listening { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
+.listening button { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pair-box { margin-top: 8px; text-align: center; }
 #pair-qr { width: 220px; height: 220px; background: #fff; padding: 8px; border-radius: 8px; }
 #notice { min-height: 1.4em; color: var(--muted); }

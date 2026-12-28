@@ -15,6 +15,12 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   127.0.0.1:<port>`. Only devices in the same private network reach it. When nothing answers on the port at
   share time, or when Open later finds nothing behind it, the list says so next to the name until the port
   answers again; only such a port is looked at on each poll, so a live service is not connected to.
+- **Listening on this Mac**: under the Share form, a button for each TCP port a program of this Mac listens on
+  (from `lsof` and `ps`, 51 ms on the laptop), at most 8; one click shares it under a name made from the
+  program's (`Code Helper` gives `code-helper`). A port is offered when `127.0.0.1` reaches it, it is below
+  49152 (the range macOS hands out to programs that ask for any port), its program is not under `/System`,
+  `/usr/libexec` or `/usr/sbin`, and it is not ipvp. A port already shared is left out. The list is read when
+  the window loads, when the Share form gets the focus and after a share, not at every poll.
 - **Shared services come back**: what is shared when the app quits is shared again at the next launch, under the
   same name. The list is `~/.ipvp/desktop-shares.json` (0600), written for one zone_id: Stop takes a service off
   it, joining another network empties it, and a list written for another identity is not shared. A service that
@@ -201,6 +207,7 @@ scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu lists and opens a service
+scripts/listening-share.sh            # a listening port shared in one click
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
@@ -217,6 +224,7 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
   `scripts/tray-menu.sh` does not see the menu macOS draws.
+- No automated check covers leaving an already shared port out of the Listening buttons.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.
 

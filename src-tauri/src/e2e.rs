@@ -22,6 +22,9 @@
 //!                     once the menu bar menu lists web.<zone_id in <dir>/zone>
 //!                     under <heading>, does what a click on it does (a script
 //!                     cannot click a menu bar menu) and waits for its window
+//!   listen-share <port>
+//!                     presses the button the Share form offers for <port> and
+//!                     waits for a share on it
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
@@ -243,6 +246,46 @@ pub fn run(h: AppHandle, script: String) {
           crate::on_menu(&h, &format!("{}{name}", crate::tray::OPEN_PREFIX));
         }
         listed && wait_until(&|| h.webview_windows().keys().any(|l| l.starts_with("svc-")))
+      }
+      "listen-share" => {
+        let port: u16 = arg.parse().unwrap_or(0);
+        let t = Instant::now();
+        let found = crate::listening::now().unwrap_or_default();
+        let mine = found.iter().find(|l| l.port == port);
+        timing(
+          &app,
+          &format!(
+            "listening {} port(s) in {} ms; {port}: {:?}",
+            found.len(),
+            t.elapsed().as_millis(),
+            mine.map(|l| (&l.program, &l.name))
+          ),
+        );
+        // The button is drawn once the page has read the list; the focus reads it again.
+        let press = format!(
+          "document.getElementById('share-name').focus();\
+           document.querySelector('#listening button[data-port=\"{port}\"]')?.click();"
+        );
+        let shared = || {
+          app
+            .procs
+            .lock()
+            .ok()
+            .and_then(|mut p| p.shares("").into_iter().find(|s| s.port == port))
+        };
+        let ok = wait_until(&|| {
+          eval(press.clone());
+          std::thread::sleep(Duration::from_millis(500));
+          shared().is_some()
+        });
+        timing(
+          &app,
+          &format!(
+            "listen-share name {:?}",
+            shared().map(|s| s.service).unwrap_or_default()
+          ),
+        );
+        ok
       }
       "login-item" => {
         // Press the page's checkbox; on/off is the state it must end in.

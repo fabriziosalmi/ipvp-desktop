@@ -3,6 +3,7 @@ mod devices;
 #[cfg(debug_assertions)]
 mod e2e;
 mod identity;
+mod listening;
 mod names;
 mod saved;
 #[cfg(test)]
@@ -194,6 +195,13 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
   }
   timing(&app, &format!("shared {}", info.name));
   Ok(info)
+}
+
+/// The ports programs of this Mac listen on, for the Share form to offer.
+// Off the main thread: lsof and ps run for about 50 ms.
+#[tauri::command(async)]
+fn listening() -> Result<Vec<listening::Listener>, String> {
+  listening::now()
 }
 
 /// Names another device of the network, or clears its name when `name` is empty.
@@ -444,6 +452,7 @@ pub fn run() {
       share,
       restart_share,
       name_device,
+      listening,
       unshare,
       open_service,
       pairing,
