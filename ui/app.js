@@ -101,8 +101,16 @@ async function loadVersions() {
   try {
     const v = await invoke("versions");
     $("versions").textContent = `IPVP ${v.app} · ${v.ipvp}`;
+    // The terminal's ipvp: a daemon started from it is one this app attaches to.
+    const c = $("cli-version");
+    c.hidden = !v.cli;
+    if (v.cli) {
+      c.textContent = `Terminal: ${v.cli.version || "ipvp"} at ${v.cli.path}, ${v.cli.note}`;
+      c.className = v.cli.same ? "muted versions" : "warn versions";
+    }
   } catch (e) {
     $("versions").textContent = String(e);
+    $("cli-version").hidden = true;
   }
 }
 
