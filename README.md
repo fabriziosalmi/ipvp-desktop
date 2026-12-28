@@ -31,6 +31,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **A share that stops on its own**: when its `ipvp expose` ends, the share stays in the list, marked stopped
   with the reason (the exit code or the signal, and ipvp's last error line when it exited with an error), next to
   Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
+- **The window** shows the network first, then the Share form; a gear in the header switches to Settings
+  (Add a device, Start at login, and the versions of the app and of the bundled ipvp) and Back returns.
 - **The header** shows the zone_id and the net_id, each with a button that copies it, and how many other devices
   of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
@@ -41,7 +43,7 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **Rename a device**: gives another device of the network a name on this Mac, in place of `Device <zone_id>`.
   The name is at most 32 characters, with no control characters; an empty name removes it. Names are kept in
   `~/.ipvp/desktop-devices.json` (0600) and never leave this Mac: the other devices do not see them.
-- **Open a service**: opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
+- **Open a service**: the first line of In this network, or Open next to a listed service, opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
   (`127.0.0.1:7380`). No resolver, no system proxy and no admin prompt are needed. Each service window keeps its
   browsing data apart from the app and from other services, cannot call the app's commands (Tauri refuses them
   to remote pages), and follows no link or redirect out of its own `http://<name>.ipvp/`.
@@ -49,9 +51,9 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   the device drops at once means nothing answers behind the name, and the app says so instead of showing the
   proxy's `502`; so it does for a name nobody publishes, a device that does not answer and a device of another
   network. The check takes 104-110 ms when the service answers.
-- **Add a device**: shows the pairing link of this Mac's network as a QR code, or joins the network of a link
-  pasted from another device (`ipvp pair`).
-- **Start at login**: off until the box is ticked. Ticked, it writes the LaunchAgent
+- **Add a device** (in Settings): shows the pairing link of this Mac's network as a QR code, or joins the network
+  of a link pasted from another device (`ipvp pair`).
+- **Start at login** (in Settings): off until the box is ticked. Ticked, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
 - **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color. Its menu
@@ -213,7 +215,7 @@ scripts/login-item.sh                 # start at login, end to end, in a tempora
 scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/device-names.sh               # Rename a device, kept after a restart
-scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…
+scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…, Add a device…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
@@ -231,8 +233,7 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
   `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
-  clipboard command through a stand-in for `pbcopy`, and that Share a local service… shows the window, not where
-  the page puts the focus.
+  clipboard command through a stand-in for `pbcopy`, not the real `pbcopy`.
 - No automated check covers leaving an already shared port out of the Listening buttons.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.

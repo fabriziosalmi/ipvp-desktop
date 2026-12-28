@@ -77,12 +77,31 @@ function notice(text, bad = false) {
 // An error of an Open pressed in the menu bar menu.
 window.__TAURI__.event.listen("notice", (e) => notice(String(e.payload), true));
 
+// The window shows either the network and the Share form, or Settings.
+function showSettings(on) {
+  $("main-view").hidden = on;
+  $("settings-view").hidden = !on;
+  $("settings-open").setAttribute("aria-expanded", String(on));
+  if (on) loadVersions();
+}
+
 // Share a local service… and Add a device… of the menu bar menu open the window here.
 window.__TAURI__.event.listen("focus", (e) => {
-  const el = e.payload === "pair" ? $("pair-show") : $("share-name");
+  const pair = e.payload === "pair";
+  showSettings(pair);
+  const el = pair ? $("pair-show") : $("share-name");
   el.scrollIntoView({ block: "center" });
   el.focus();
 });
+
+async function loadVersions() {
+  try {
+    const v = await invoke("versions");
+    $("versions").textContent = `IPVP ${v.app} · ${v.ipvp}`;
+  } catch (e) {
+    $("versions").textContent = String(e);
+  }
+}
 
 function busy(form, on) {
   for (const b of form.querySelectorAll("button")) b.disabled = on;
@@ -276,7 +295,7 @@ function renderNetwork(net, up) {
   }
   empty.textContent = net.services.length
     ? ""
-    : "Nothing is shared in this network yet. Share a local port above, or pair another Mac to see its services here.";
+    : "Nothing is shared in this network yet. Share a local port below, or add a device in Settings to see its services here.";
   const groups = new Map();
   for (const s of net.services) {
     if (!groups.has(s.root_zone)) groups.set(s.root_zone, []);
@@ -446,5 +465,7 @@ invoke("ui_ready");
 loadListening();
 $("share-form").addEventListener("focusin", loadListening);
 $("listening-reload").addEventListener("click", loadListening);
+$("settings-open").addEventListener("click", () => showSettings($("settings-view").hidden));
+$("settings-back").addEventListener("click", () => showSettings(false));
 refresh();
 setInterval(refresh, 1000);

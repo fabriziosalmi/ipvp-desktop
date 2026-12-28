@@ -11,78 +11,88 @@
   <svg class="sprite" aria-hidden="true">
     <symbol id="i-share" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
     <symbol id="i-network" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
-    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
     <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="9" rx="1"/><path d="M1.5 17.5h16"/><rect x="18" y="9" width="4.5" height="10" rx="1"/></symbol>
     <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
   </svg>
   <header>
     <span id="dot" class="dot" aria-hidden="true"></span>
-    <div>
+    <div class="grow">
       <h1 id="headline">Starting ipvp</h1>
       <p id="subline" class="muted">Creating this Mac's identity</p>
     </div>
+    <button id="settings-open" type="button" class="icon-btn settings-btn" title="Settings" aria-label="Settings" aria-controls="settings-view" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
   </header>
   <p id="notice" role="status" aria-live="polite"></p>
 
-  <section aria-labelledby="share-h">
-    <h2 id="share-h"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Share a service of this Mac</h2>
-    <form id="share-form" class="row">
-      <label class="grow">Name<input id="share-name" placeholder="web" autocomplete="off" spellcheck="false" required></label>
-      <label class="port">Port<input id="share-port" type="number" min="1" max="65535" step="1" inputmode="numeric" placeholder="3000" autocomplete="off" required></label>
-      <button id="share-submit" type="submit">Share</button>
-    </form>
-    <div id="listening" class="listening" hidden>
-      <div class="listening-head">
-        <span class="muted">Listening on this Mac</span>
-        <button id="listening-reload" type="button" class="icon-btn" title="Read the ports again" aria-label="Read the listening ports again"><svg class="icon" aria-hidden="true"><use href="#i-reload"/></svg></button>
+  <div id="main-view">
+    <section aria-labelledby="net-h">
+      <h2 id="net-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>In this network</h2>
+      <form id="open-form" class="row">
+        <input id="open-name" class="grow" placeholder="Open by name: web.&lt;zone_id&gt;" autocomplete="off" spellcheck="false" aria-label="ipvp name to open" required>
+        <button type="submit" class="secondary">Open</button>
+      </form>
+      <p id="net-empty" class="muted"></p>
+      <div id="devices"></div>
+    </section>
+
+    <section aria-labelledby="share-h">
+      <h2 id="share-h"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Share from this Mac</h2>
+      <form id="share-form" class="row">
+        <label class="grow">Name<input id="share-name" placeholder="web" autocomplete="off" spellcheck="false" required></label>
+        <label class="port">Port<input id="share-port" type="number" min="1" max="65535" step="1" inputmode="numeric" placeholder="3000" autocomplete="off" required></label>
+        <button id="share-submit" type="submit">Share</button>
+      </form>
+      <div id="listening" class="listening" hidden>
+        <div class="listening-head">
+          <span class="muted">Listening on this Mac</span>
+          <button id="listening-reload" type="button" class="icon-btn" title="Read the ports again" aria-label="Read the listening ports again"><svg class="icon" aria-hidden="true"><use href="#i-reload"/></svg></button>
+        </div>
+        <div id="listening-ports" class="chips"></div>
       </div>
-      <div id="listening-ports" class="chips"></div>
+      <ul id="shares" class="list"></ul>
+    </section>
+  </div>
+
+  <div id="settings-view" hidden>
+    <div class="settings-head">
+      <button id="settings-back" type="button" class="quiet">← Back</button>
+      <h2 class="settings-title">Settings</h2>
     </div>
-    <ul id="shares" class="list"></ul>
-  </section>
 
-  <section aria-labelledby="net-h">
-    <h2 id="net-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>In this network</h2>
-    <p id="net-empty" class="muted"></p>
-    <div id="devices"></div>
-  </section>
-
-  <section aria-labelledby="open-h">
-    <h2 id="open-h"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Open a service</h2>
-    <form id="open-form" class="row">
-      <input id="open-name" class="grow" placeholder="web.&lt;zone_id&gt;" autocomplete="off" spellcheck="false" aria-label="ipvp name" required>
-      <button type="submit" class="secondary">Open</button>
-    </form>
-  </section>
-
-  <section aria-labelledby="pair-h">
-    <h2 id="pair-h"><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg>Add a device</h2>
-    <p class="muted">The code gives access to this Mac's private network. Show it only to your own devices.</p>
-    <div class="row">
-      <button id="pair-show" type="button" class="secondary">Show pairing code</button>
-    </div>
-    <div id="pair-box" hidden>
-      <img id="pair-qr" alt="Pairing code">
+    <section aria-labelledby="pair-h">
+      <h2 id="pair-h"><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg>Add a device</h2>
+      <p class="muted">The code gives access to this Mac's private network. Show it only to your own devices.</p>
       <div class="row">
-        <button id="pair-copy" type="button">Copy pairing link</button>
-        <button id="pair-hide" type="button" class="quiet">Hide</button>
+        <button id="pair-show" type="button" class="secondary">Show pairing code</button>
       </div>
-    </div>
-    <p class="divider"><span>or join another network</span></p>
-    <form id="join-form" class="row">
-      <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
-      <button type="submit" class="secondary">Join</button>
-    </form>
-    <div id="join-confirm" hidden>
-      <p>This Mac leaves its current private network and stops what it shares. Join the network of this link?</p>
-      <div class="row">
-        <button id="join-yes" type="button">Join that network</button>
-        <button id="join-no" type="button" class="quiet">Cancel</button>
+      <div id="pair-box" hidden>
+        <img id="pair-qr" alt="Pairing code">
+        <div class="row">
+          <button id="pair-copy" type="button">Copy pairing link</button>
+          <button id="pair-hide" type="button" class="quiet">Hide</button>
+        </div>
       </div>
-    </div>
-  </section>
+      <p class="divider"><span>or join another network</span></p>
+      <form id="join-form" class="row">
+        <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
+        <button type="submit" class="secondary">Join</button>
+      </form>
+      <div id="join-confirm" hidden>
+        <p>This Mac leaves its current private network and stops what it shares. Join the network of this link?</p>
+        <div class="row">
+          <button id="join-yes" type="button">Join that network</button>
+          <button id="join-no" type="button" class="quiet">Cancel</button>
+        </div>
+      </div>
+    </section>
 
-  <label class="check"><input id="login-item" type="checkbox"> Start IPVP at login, in the menu bar</label>
+    <section aria-labelledby="app-h">
+      <h2 id="app-h"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>This app</h2>
+      <label class="check"><input id="login-item" type="checkbox"> Start IPVP at login, in the menu bar</label>
+      <p id="versions" class="muted versions"></p>
+    </section>
+  </div>
 </body>
 </html>

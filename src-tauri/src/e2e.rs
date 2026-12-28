@@ -31,6 +31,9 @@
 //!                     presses the button the Share form offers for <port>, fails
 //!                     if that press alone shares it, then presses Share and waits
 //!                     for a share on it
+//!   expect <js>       passes once the page's JavaScript expression <js> is true;
+//!                     the page reports it through e2e_report, so a step reads
+//!                     what is shown and where the focus is
 //!   scroll-end        scrolls the window to its end (for a capture of the lower part)
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
@@ -343,6 +346,24 @@ pub fn run(h: AppHandle, script: String) {
           use tauri_plugin_autostart::ManagerExt;
           h.autolaunch().is_enabled().is_ok_and(|e| e == want)
         })
+      }
+      "expect" => {
+        // The expression is the script's own text, run in the page as a user would not.
+        let ask = format!(
+          "(()=>{{let v;try{{v=String(Boolean({arg}))}}catch(e){{v='error: '+e}}\
+           window.__TAURI__.core.invoke('e2e_report',{{value:v}});}})();"
+        );
+        let got = || app.e2e_value.lock().ok().and_then(|v| v.clone());
+        let ok = wait_until(&|| {
+          eval(ask.clone());
+          std::thread::sleep(Duration::from_millis(200));
+          got().as_deref() == Some("true")
+        });
+        timing(&app, &format!("expect {arg} -> {}", got().unwrap_or_default()));
+        if let Ok(mut v) = app.e2e_value.lock() {
+          *v = None;
+        }
+        ok
       }
       "scroll-end" => {
         eval("window.scrollTo(0, document.body.scrollHeight);".into());

@@ -257,6 +257,12 @@ CASES = [
     ("B75", "Copy zone ID of the menu hands the zone_id to the clipboard",
      "src-tauri/src/lib.rs", "        && let Err(e) = copy(&zone)", "        && let Err(e) = copy(\"\")",
      "sh:scripts/tray-menu.sh"),
+    ("B76", "Add a device… of the menu opens Settings",
+     "ui/app.js", "  showSettings(pair);\n", "",
+     "sh:scripts/tray-menu.sh"),
+    ("B77", "Settings shows the version of the bundled ipvp",
+     "src-tauri/src/lib.rs", "    app: env!(\"CARGO_PKG_VERSION\").into(),\n    ipvp,\n", "    app: env!(\"CARGO_PKG_VERSION\").into(),\n    ipvp: \"?\".into(),\n",
+     "sh:scripts/tray-menu.sh"),
 ]
 
 
