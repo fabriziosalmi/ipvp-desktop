@@ -7,6 +7,7 @@ mod names;
 mod saved;
 #[cfg(test)]
 mod testutil;
+mod tray;
 
 use daemon::{Paths, Processes, ShareInfo};
 use data_encoding::BASE64;
@@ -15,10 +16,9 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 struct App {
   paths: Paths,
@@ -33,6 +33,8 @@ struct App {
   device_names: Mutex<std::collections::BTreeMap<String, String>>,
   /// How many snapshots the page has asked for: it redraws after each one.
   polls: std::sync::atomic::AtomicU64,
+  /// The services part of the menu bar menu, as it was last set.
+  tray_items: Mutex<Vec<tray::Item>>,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -374,6 +376,48 @@ fn tray_icon() -> tauri::image::Image<'static> {
   tauri::include_image!("icons/tray.png")
 }
 
+const TRAY: &str = "main";
+
+/// What a click on an entry of the menu bar menu does.
+fn on_menu(h: &AppHandle, id: &str) {
+  match id {
+    "open" => show_main(h),
+    "quit" => h.exit(0),
+    _ => {
+      if let Some(name) = id.strip_prefix(tray::OPEN_PREFIX) {
+        let (h, name) = (h.clone(), name.to_string());
+        // A name that leads nowhere is said in the main window, as for its Open.
+        tauri::async_runtime::spawn(async move {
+          if let Err(e) = open_service(h.clone(), name).await {
+            show_main(&h);
+            let _ = h.emit_to("main", "notice", e);
+          }
+        });
+      }
+    }
+  }
+}
+
+/// Sets the menu bar menu again when the services, or the names of their
+/// devices, have changed since it was last set.
+fn refresh_tray(h: &AppHandle) {
+  let app = h.state::<App>();
+  let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone());
+  let net = daemon::services(&app.paths.ports);
+  let names = app.device_names.lock().map(|n| n.clone()).unwrap_or_default();
+  let items = tray::model(net.as_ref(), zone.as_deref(), &names);
+  let Ok(mut last) = app.tray_items.lock() else { return };
+  if *last == items {
+    return;
+  }
+  if let Some(t) = h.tray_by_id(TRAY)
+    && let Ok(m) = tray::menu(h, &items)
+    && t.set_menu(Some(m)).is_ok()
+  {
+    *last = items;
+  }
+}
+
 fn show_main(handle: &AppHandle) {
   if let Some(w) = handle.get_webview_window("main") {
     let _ = w.show();
@@ -437,6 +481,7 @@ pub fn run() {
         ui_ready: Default::default(),
         device_names,
         polls: Default::default(),
+        tray_items: Default::default(),
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));
@@ -466,21 +511,21 @@ pub fn run() {
         }
       });
 
-      let open = MenuItemBuilder::with_id("open", "Open IPVP").build(a)?;
-      let quit = MenuItemBuilder::with_id("quit", "Quit IPVP").build(a)?;
-      let menu = MenuBuilder::new(a).items(&[&open, &quit]).build()?;
-      TrayIconBuilder::new()
-        .menu(&menu)
+      TrayIconBuilder::with_id(TRAY)
+        .menu(&tray::menu(a.handle(), &[])?)
         .tooltip("IPVP")
         // Black on transparent, drawn by macOS in the menu bar's own color.
         .icon(tray_icon())
         .icon_as_template(true)
-        .on_menu_event(|h, e| match e.id().as_ref() {
-          "open" => show_main(h),
-          "quit" => h.exit(0),
-          _ => {}
-        })
+        .on_menu_event(|h, e| on_menu(h, e.id().as_ref()))
         .build(a)?;
+      let h = a.handle().clone();
+      std::thread::spawn(move || {
+        loop {
+          refresh_tray(&h);
+          std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+      });
       Ok(())
     })
     .on_window_event(|w, e| {

@@ -74,6 +74,9 @@ function notice(text, bad = false) {
   n.className = bad ? "bad" : "";
 }
 
+// An error of an Open pressed in the menu bar menu.
+window.__TAURI__.event.listen("notice", (e) => notice(String(e.payload), true));
+
 function busy(form, on) {
   for (const b of form.querySelectorAll("button")) b.disabled = on;
 }
