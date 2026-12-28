@@ -152,6 +152,30 @@ Started with `nohup` from an ssh session that then closed, the two-instance flow
 the 2 whose output was kept, B never listed A's service); with the session held open it passed every run. The cause was not measured, and the
 script keeps its sessions open.
 
+### Over Tailscale only, through Peers
+
+`scripts/tailnet-peers.sh <ssh A> <ssh B>` plays the case of a Mac on a phone hotspot, on two Macs of one LAN that
+both run Tailscale. A runs the bundled ipvp from the command line with multicast off and shares a web page whose
+record names first `192.0.2.1` (a documentation address nobody answers, as A's LAN address seen from a hotspot)
+and then A's Tailscale address. B runs a debug build of the app: it joins A's network through its Join form, then
+saves A's Tailscale address in Peers (Settings, Away from this network) and presses Open in its network list.
+Everything lives in temporary folders, and the pairing link passes only through pipes. Eight runs on `e009243`
+with ipvp 0.12.1, on the two Mac minis above, driven from the laptop, all passed:
+
+| Check | Result |
+|---|---|
+| Before Peers, 8 s after joining, B lists A's service | never (8 runs) |
+| Save in Peers to A's service in B's list | 1519-2560 ms (5 runs) |
+| Open pressed to the check done | 435-443 ms (6 runs) |
+| Open pressed to the page loaded in B's window | 954-956 ms (5 runs) |
+| Processes of the run left on either Mac | none (8 runs) |
+
+With Peers left empty in the same script, B never listed A's service and its proxy never reached A's page (H1
+and H2 failed, exit code 1). Against the LAN runs above (an older build, `a1460ff`), the check takes 322-334 ms more and the page
+715-748 ms more; the share of the dead address (by the code, at most the 200 ms between two dial attempts) and of
+Tailscale in that time was not separated. The two Macs reach each other directly over Tailscale: a phone network,
+with its delay and Tailscale's relays, is not part of the run.
+
 ### Shared services after a restart
 
 `scripts/relaunch.sh` shares a web server from a debug build, quits, starts again, checks the name through the
@@ -241,6 +265,7 @@ scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
 scripts/two-macs.sh <ssh A> <ssh B>   # two real Macs, from a third machine
+scripts/tailnet-peers.sh <ssh A> <ssh B>  # B reaches A only over Tailscale, through Peers
 ```
 
 Over ssh, keep the session open while a script runs (see the two-Mac section).
@@ -250,11 +275,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Devices that publish nothing are not counted: the header counts the other devices that share at least one
   service (from `GET /services`). The peer count, in the header's tooltip, is a count of addresses that answered
   in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
-- Two Macs in different networks, behind NAT: measured so far only in one LAN. `scripts/reach.sh` checks the
-  arguments the processes get and that a share still answers after Save, on one Mac; a device reaching a share
-  over Tailscale from another network has not been measured yet. With ipvp 0.12.1, three nodes that reach each
-  other only over Tailscale (multicast off, one configured peer each) list each other's services and open them;
-  that run used the ipvp command line, not the app.
+- Two Macs in different networks, behind NAT: measured so far only in one LAN. `scripts/tailnet-peers.sh` plays
+  the hotspot case on two Macs of one LAN (B knows A only through Peers, A's record names a dead address first),
+  but a phone network, and a share published by the app with its Tailscale switch on, have not been measured yet.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
   `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
   clipboard command through a stand-in for `pbcopy`, not the real `pbcopy`.
