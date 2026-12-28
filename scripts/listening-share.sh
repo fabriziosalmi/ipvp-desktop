@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # scripts/listening-share.sh: the Share form offers a port a program of this Mac
-# listens on, and its button shares it in one click under the name it suggests.
+# listens on: its button fills the form with the port and the name it suggests,
+# and Share shares it.
 # One debug instance runs with its own home folder under a fresh temporary
 # directory and its ports moved by +15000, so a real ipvp is not touched.
 #
-#   P1  the button for a local web server's port shares it
+#   P1  the button for a local web server's port, then Share, shares it
+#   P0  the button alone shares nothing
 #   P2  the shared name answers through the instance's proxy with that server's page
 set -euo pipefail
 
@@ -46,7 +48,9 @@ wait_line 60 "e2e listen-share .* (done|FAILED)" "$work/a.log" || true
 grep -E "TIMING listening " "$work/a.log" | sed 's/^.*TIMING //' || true
 service="$(sed -n 's/^.*TIMING listen-share name "\([a-z0-9-]*\)".*$/\1/p' "$work/a.log" | head -1)"
 ok=1; if grep -Eq "e2e listen-share .* done" "$work/a.log" && [ -n "$service" ]; then ok=0; fi
-check P1 $ok "the Share form's button for port $port shared it as ${service:-nothing}"
+check P1 $ok "the Share form's button for port $port, then Share, shared it as ${service:-nothing}"
+ok=1; if grep -q "TIMING listen-share press alone shared: false" "$work/a.log"; then ok=0; fi
+check P0 $ok "the button alone shared nothing"
 
 zone="$(cat "$work/x/zone" 2>/dev/null || true)"
 body="$(curl -s -m 10 -x http://127.0.0.1:22380 "http://$service.$zone.ipvp/" || true)"

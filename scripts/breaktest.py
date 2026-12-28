@@ -233,12 +233,18 @@ CASES = [
     ("B67", "a suggested name has at most 63 characters",
      "src-tauri/src/listening.rs", "  s.truncate(63);\n", "",
      "listening::tests::a_suggested_name_is_one_the_share_form_takes"),
-    ("B68", "the button of a listening port shares it",
-     "ui/app.js", '      $("share-form").requestSubmit();\n', "",
+    ("B68", "the button of a listening port fills the form with its port",
+     "ui/app.js", '      $("share-port").value = String(l.port);\n', "",
      "sh:scripts/listening-share.sh"),
     ("B69", "the window reads the ports this Mac listens on",
      "src-tauri/src/lib.rs", "  listening::now()\n", "  Ok(vec![])\n",
      "sh:scripts/listening-share.sh"),
+    ("B70", "the button of a listening port alone shares nothing",
+     "ui/app.js", '      $("share-submit").focus();\n', '      $("share-form").requestSubmit();\n',
+     "sh:scripts/listening-share.sh"),
+    ("B71", "two ports of one program are offered under two names",
+     "src-tauri/src/listening.rs", "    if count[&l.name] > 1 {", "    if count[&l.name] > 9 {",
+     "listening::tests::two_ports_of_one_program_are_offered_under_two_names"),
 ]
 
 

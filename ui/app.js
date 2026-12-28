@@ -108,28 +108,39 @@ async function openService(name) {
 // a port already shared is left out.
 let listeners = [];
 let sharedPorts = "";
+let sharedNames = new Set();
+// The buttons are drawn again only when the shares change.
+let sharedKey = "";
 const MAX_LISTENERS = 8;
 
+// A press fills the Share form and leaves the choice to Share: a port can be
+// a helper of another app, so nothing is shared by a press alone.
 function renderListening() {
   const box = $("listening");
   const shared = new Set(sharedPorts.split(",").map(Number));
   const free = listeners.filter((l) => !shared.has(l.port)).slice(0, MAX_LISTENERS);
   box.hidden = free.length === 0;
-  const label = document.createElement("span");
-  label.className = "muted";
-  label.textContent = "Listening on this Mac:";
   const buttons = free.map((l) => {
-    const b = serviceButton(`${l.port} ${l.program}`, () => {
-      $("share-name").value = l.name;
+    // A name already shared would be refused: the port tells them apart.
+    const name = sharedNames.has(l.name) ? `${l.name.slice(0, 57)}-${l.port}` : l.name;
+    const b = serviceButton("", () => {
+      $("share-name").value = name;
       $("share-port").value = String(l.port);
-      $("share-form").requestSubmit();
+      $("share-submit").focus();
     });
+    const program = document.createElement("span");
+    program.className = "program";
+    program.textContent = l.program;
+    const port = document.createElement("span");
+    port.className = "mono";
+    port.textContent = `:${l.port}`;
+    b.append(program, port);
     b.type = "button";
     b.dataset.port = String(l.port);
-    b.title = `Share port ${l.port} as ${l.name}`;
+    b.title = `${l.program} listens on port ${l.port}: fill the form to share it as ${name}`;
     return b;
   });
-  box.replaceChildren(label, ...buttons);
+  $("listening-ports").replaceChildren(...buttons);
 }
 
 // lsof and ps take about 50 ms: read when the page loads, when the Share form
@@ -144,9 +155,11 @@ async function loadListening() {
 }
 
 function renderShares(shares) {
-  const ports = shares.map((s) => s.port).join(",");
-  if (ports !== sharedPorts) {
-    sharedPorts = ports;
+  const key = shares.map((s) => `${s.port} ${s.service}`).join(",");
+  if (key !== sharedKey) {
+    sharedKey = key;
+    sharedPorts = shares.map((s) => s.port).join(",");
+    sharedNames = new Set(shares.map((s) => s.service));
     renderListening();
   }
   const ul = $("shares");
@@ -199,6 +212,39 @@ function renderShares(shares) {
   }
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+// An id of the header with a button that copies it.
+function idCopy(value, label) {
+  const box = document.createElement("span");
+  box.className = "id-copy";
+  const id = document.createElement("span");
+  id.className = "mono";
+  id.textContent = value;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "icon-btn";
+  b.title = `Copy ${label}`;
+  b.setAttribute("aria-label", `Copy ${label}`);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", "#i-copy");
+  svg.append(use);
+  b.append(svg);
+  b.onclick = async () => {
+    await navigator.clipboard.writeText(value);
+    notice(`Copied ${label} ${value}.`);
+  };
+  box.append(id, b);
+  return box;
+}
+
+// The header line is drawn again only when it changes: the poll every second
+// would otherwise replace a copy button between the press and the release.
+let sublineKey = null;
+
 function serviceButton(text, onclick) {
   const b = document.createElement("button");
   b.textContent = text;
@@ -221,7 +267,9 @@ function renderNetwork(net, up) {
     empty.textContent = "This ipvp has no service list: it needs ipvp 0.10.0 or later.";
     return;
   }
-  empty.textContent = net.services.length ? "" : "Nothing is shared in this network yet.";
+  empty.textContent = net.services.length
+    ? ""
+    : "Nothing is shared in this network yet. Share a local port above, or pair another Mac to see its services here.";
   const groups = new Map();
   for (const s of net.services) {
     if (!groups.has(s.root_zone)) groups.set(s.root_zone, []);
@@ -265,6 +313,7 @@ async function refresh() {
     dot.className = "dot bad";
     $("headline").textContent = "ipvp did not start";
     $("subline").textContent = s.boot.error;
+    sublineKey = null;
   } else if (!s.boot.done) {
     dot.className = "dot";
   } else {
@@ -272,7 +321,6 @@ async function refresh() {
     const up = s.status !== null;
     dot.className = up ? "dot ok" : "dot bad";
     $("headline").textContent = up ? "This Mac is on ipvp" : "ipvp is not answering";
-    const net = s.net_id ? `private network ${s.net_id}` : "no private network";
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     let peers = "daemon stopped";
     let detail = "";
@@ -285,7 +333,18 @@ async function refresh() {
       peers = plural(s.status.peers, "peer", "peers");
     }
     const owner = s.attached ? " · ipvp up started outside the app" : "";
-    $("subline").textContent = `zone ${zone} · ${net} · ${peers}${owner}`;
+    const key = [zone, s.net_id, peers, owner].join("|");
+    if (key !== sublineKey) {
+      sublineKey = key;
+      const line = (...parts) => {
+        const l = document.createElement("span");
+        l.className = "line";
+        l.append(...parts);
+        return l;
+      };
+      const net = s.net_id ? line("Network ", idCopy(s.net_id, "private network id")) : line("No private network");
+      $("subline").replaceChildren(line("Zone ", idCopy(zone, "zone id")), net, line(`${peers}${owner}`));
+    }
     $("subline").title = detail;
     if (!toldNotRestored && s.boot.not_restored.length) {
       toldNotRestored = true;
@@ -379,5 +438,6 @@ invoke("login_item").then((on) => { $("login-item").checked = on; }).catch(() =>
 invoke("ui_ready");
 loadListening();
 $("share-form").addEventListener("focusin", loadListening);
+$("listening-reload").addEventListener("click", loadListening);
 refresh();
 setInterval(refresh, 1000);

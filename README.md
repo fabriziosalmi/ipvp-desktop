@@ -16,11 +16,14 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   share time, or when Open later finds nothing behind it, the list says so next to the name until the port
   answers again; only such a port is looked at on each poll, so a live service is not connected to.
 - **Listening on this Mac**: under the Share form, a button for each TCP port a program of this Mac listens on
-  (from `lsof` and `ps`, 51 ms on the laptop), at most 8; one click shares it under a name made from the
-  program's (`Code Helper` gives `code-helper`). A port is offered when `127.0.0.1` reaches it, it is below
+  (from `lsof` and `ps`, 51 ms on the laptop), at most 8, with the program's name and the port. A click fills
+  the form with the port and a name made from the program's (`Code Helper` gives `code-helper`) and shares
+  nothing: Share does, so a helper port of another app is not shared by one click. Two ports of one program
+  get the port in their name (`bun-26688`, `bun-45886`), and so does a name already shared. A port is offered when `127.0.0.1` reaches it, it is below
   49152 (the range macOS hands out to programs that ask for any port), its program is not under `/System`,
   `/usr/libexec` or `/usr/sbin`, and it is not ipvp. A port already shared is left out. The list is read when
-  the window loads, when the Share form gets the focus and after a share, not at every poll.
+  the window loads, when the Share form gets the focus, after a share and with the reload button next to the
+  title, not at every poll.
 - **Shared services come back**: what is shared when the app quits is shared again at the next launch, under the
   same name. The list is `~/.ipvp/desktop-shares.json` (0600), written for one zone_id: Stop takes a service off
   it, joining another network empties it, and a list written for another identity is not shared. A service that
@@ -28,7 +31,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **A share that stops on its own**: when its `ipvp expose` ends, the share stays in the list, marked stopped
   with the reason (the exit code or the signal, and ipvp's last error line when it exited with an error), next to
   Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
-- **The header** says how many other devices of the network share a service; the number of peer addresses that
+- **The header** shows the zone_id and the net_id, each with a button that copies it, and how many other devices
+  of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
@@ -207,7 +211,7 @@ scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu lists and opens a service
-scripts/listening-share.sh            # a listening port shared in one click
+scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
