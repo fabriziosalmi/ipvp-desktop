@@ -72,6 +72,9 @@ button:disabled { opacity: .5; cursor: default; }
 .list li { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
 .list li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .list li button { padding: 5px 12px; }
+button.icon-action { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 7px; }
+button.icon-action:hover { color: var(--accent); background: var(--chip); }
+button.icon-action .icon { width: 17px; height: 17px; }
 /* A share's row: the name keeps room, a warning goes on its own line below. */
 #shares li { flex-wrap: wrap; }
 #shares li .name { min-width: 120px; }

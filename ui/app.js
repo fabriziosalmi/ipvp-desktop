@@ -27,7 +27,7 @@ function deviceHead(dev) {
   h.title = `zone ${dev}`;
   head.append(h);
   if (dev !== zone) {
-    head.append(serviceButton("Rename", () => renameForm(head, dev)));
+    head.append(iconButton("rename", "Rename", () => renameForm(head, dev)));
   }
   return head;
 }
@@ -196,28 +196,21 @@ function renderShares(shares) {
     name.className = "name";
     name.textContent = s.name;
     name.title = `${s.name} → 127.0.0.1:${s.port}`;
-    const open = document.createElement("button");
-    open.textContent = "Open";
-    open.className = "quiet";
-    open.onclick = () => openService(s.name);
-    const copy = document.createElement("button");
-    copy.textContent = "Copy name";
-    copy.className = "quiet";
-    copy.onclick = async () => {
+    const open = iconButton("open", "Open", () => openService(s.name));
+    const copy = iconButton("copy", "Copy name", async () => {
       await navigator.clipboard.writeText(s.name);
       notice(`Copied ${s.name}: open it from another device in the same network.`);
-    };
-    const stop = document.createElement("button");
-    stop.textContent = "Stop";
-    stop.className = "quiet";
-    stop.onclick = () => invoke("unshare", { service: s.service }).then(refresh).catch((e) => notice(String(e), true));
+    });
+    const stop = iconButton("stop", "Stop", () =>
+      invoke("unshare", { service: s.service }).then(refresh).catch((e) => notice(String(e), true)),
+    );
     li.append(name);
     if (s.stopped) {
       // ipvp expose ended on its own: the name is no longer published.
       const warn = document.createElement("span");
       warn.className = "warn bad";
       warn.textContent = `stopped: ${s.stopped}`;
-      const restart = serviceButton("Restart", () =>
+      const restart = iconButton("restart", "Restart", () =>
         invoke("restart_share", { service: s.service })
           .then((r) => notice(`${r.name} is shared again.`))
           .catch((e) => notice(String(e), true))
@@ -271,6 +264,24 @@ function idCopy(value, label) {
 // would otherwise replace a copy button between the press and the release.
 let sublineKey = null;
 
+// A row action as an icon: its name is the tooltip and what VoiceOver reads.
+function iconButton(icon, label, onclick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "icon-action";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `#i-${icon}`);
+  svg.append(use);
+  b.append(svg);
+  b.onclick = onclick;
+  return b;
+}
+
 function serviceButton(text, onclick) {
   const b = document.createElement("button");
   b.textContent = text;
@@ -313,9 +324,9 @@ function renderNetwork(net, up) {
       name.className = "name";
       name.textContent = s.name;
       name.title = `${s.name} · ${s.proto} · ${s.endpoints.join(" ")}`;
-      const open = serviceButton("Open", () => openService(s.name));
+      const open = iconButton("open", "Open", () => openService(s.name));
       open.dataset.name = s.name;
-      const copy = serviceButton("Copy name", async () => {
+      const copy = iconButton("copy", "Copy name", async () => {
         await navigator.clipboard.writeText(s.name);
         notice(`Copied ${s.name}.`);
       });
