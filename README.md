@@ -3,8 +3,8 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development, version 0.2.1. `scripts/release-macos.sh` builds a DMG signed with a Developer ID and
-notarized by Apple; none is published yet.
+Status: development, version 0.2.2, with ipvp 0.11.0. `scripts/release-macos.sh` builds a DMG signed with a
+Developer ID and notarized by Apple; each release's DMG is on the GitHub Releases page.
 
 ## What it does
 
@@ -183,8 +183,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 ## Not done yet
 
 - Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
-  That count is not a count of devices yet: it includes this Mac's own `ipvp expose` processes and addresses
-  that stopped answering, kept across restarts (an issue in ipvp itself).
+  That count is not a count of devices: since ipvp 0.11.0 it counts the addresses that answered in the last
+  2 minutes, and it includes this Mac's own `ipvp expose` processes, each seen at its loopback and its LAN
+  address.
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.
