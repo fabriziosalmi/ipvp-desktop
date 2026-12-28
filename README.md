@@ -44,7 +44,10 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **Start at login**: off until the box is ticked. Ticked, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
-- **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color.
+- **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color. Its menu
+  lists the services of the network under the name of their device, this Mac first, as the window does; an entry
+  opens the service in its window, and an error is said in the main window. The menu lists at most 15 services
+  and says how many more the window has. Every 2 seconds the app sets it again if the list has changed.
 - **Quit**: stops every ipvp process the app started, also on SIGTERM, SIGINT or SIGHUP. After a crash, the next
   launch from the same place stops the processes the previous one left behind: a pid is stopped only while its
   command line is the bundled ipvp's exact path.
@@ -197,6 +200,7 @@ scripts/login-item.sh                 # start at login, end to end, in a tempora
 scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/device-names.sh               # Rename a device, kept after a restart
+scripts/tray-menu.sh                  # the menu bar menu lists and opens a service
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
@@ -211,6 +215,8 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
   service (from `GET /services`). The peer count, in the header's tooltip, is a count of addresses that answered
   in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
+- The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
+  `scripts/tray-menu.sh` does not see the menu macOS draws.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.
 

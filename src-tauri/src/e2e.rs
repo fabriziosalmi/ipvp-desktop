@@ -18,6 +18,10 @@
 //!   device-name <dir> <name>
 //!                     passes while the app keeps <name> (empty: no name) for the
 //!                     device whose zone_id is in <dir>/zone
+//!   tray-open <dir> <heading>
+//!                     once the menu bar menu lists web.<zone_id in <dir>/zone>
+//!                     under <heading>, does what a click on it does (a script
+//!                     cannot click a menu bar menu) and waits for its window
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
@@ -213,6 +217,32 @@ pub fn run(h: AppHandle, script: String) {
         let kept = app.device_names.lock().ok().and_then(|n| n.get(z.trim()).cloned());
         timing(&app, &format!("device name {:?}", kept.as_deref().unwrap_or("")));
         kept.as_deref().unwrap_or("") == name.trim()
+      }
+      "tray-open" => {
+        let (d, heading) = arg.split_once(' ').unwrap_or((arg, ""));
+        let zone_file = Path::new(d).join("zone");
+        wait_until(&|| zone_file.is_file());
+        let name = format!("web.{}", std::fs::read_to_string(&zone_file).unwrap_or_default().trim());
+        // The heading, then services only, down to the name.
+        let under = |items: &[crate::tray::Item]| {
+          use crate::tray::Item;
+          let Some(h) = items.iter().position(|i| *i == Item::Note(heading.into())) else {
+            return false;
+          };
+          items[h + 1..]
+            .iter()
+            .map_while(|i| match i {
+              Item::Service { name, .. } => Some(name),
+              _ => None,
+            })
+            .any(|n| *n == name)
+        };
+        let listed = wait_until(&|| app.tray_items.lock().is_ok_and(|i| under(&i)));
+        timing(&app, &format!("tray lists {name} under {heading:?}: {listed}"));
+        if listed {
+          crate::on_menu(&h, &format!("{}{name}", crate::tray::OPEN_PREFIX));
+        }
+        listed && wait_until(&|| h.webview_windows().keys().any(|l| l.starts_with("svc-")))
       }
       "login-item" => {
         // Press the page's checkbox; on/off is the state it must end in.
