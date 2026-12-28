@@ -3,7 +3,7 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development, version 0.3.0, with ipvp 0.11.0. `scripts/release-macos.sh` builds a DMG signed with a
+Status: development, version 0.3.0, with ipvp 0.12.0. `scripts/release-macos.sh` builds a DMG signed with a
 Developer ID and notarized by Apple; each release's DMG is on the GitHub Releases page.
 
 ## What it does
@@ -32,7 +32,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   with the reason (the exit code or the signal, and ipvp's last error line when it exited with an error), next to
   Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
 - **The window** shows the network first, then the Share form; a gear in the header switches to Settings
-  (Add a device, Start at login, and the versions of the app and of the bundled ipvp) and Back returns.
+  (Add a device, Away from this network, Start at login, and the versions of the app and of the bundled ipvp)
+  and Back returns.
 - **The header** shows the zone_id and the net_id, each with a button that copies it, and how many other devices
   of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
@@ -54,6 +55,14 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   network. The check takes 104-110 ms when the service answers.
 - **Add a device** (in Settings): shows the pairing link of this Mac's network as a QR code, or joins the network
   of a link pasted from another device (`ipvp pair`).
+- **Away from this network** (in Settings): for devices that also run Tailscale. The switch Publish this Mac's
+  Tailscale addresses passes `--tailnet` to each `ipvp expose` (ipvp 0.12.0), so a device of the tailnet reaches
+  the share from another network. Peers takes the Tailscale addresses of other devices of this network (an IP
+  address, with a port or without one, then 7357; no host names; at most 16) and passes them to `ipvp up` as
+  `--peers`, so the two find each other without multicast. Save starts the running shares again with the new
+  settings, and `ipvp up` first when the peers changed; a share that does not start again stays in the list,
+  stopped, with why. New peers are refused while `ipvp up` was started outside the app. The settings are kept in
+  `~/.ipvp/desktop-reach.json` (0600) and the next launch starts with them.
 - **Start at login** (in Settings): off until the box is ticked. Ticked, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
@@ -218,6 +227,7 @@ scripts/stopped-share.sh              # a share whose ipvp expose ends, and Rest
 scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…, Add a device…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
+scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
@@ -231,7 +241,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Devices that publish nothing are not counted: the header counts the other devices that share at least one
   service (from `GET /services`). The peer count, in the header's tooltip, is a count of addresses that answered
   in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
-- Two Macs in different networks, behind NAT: measured so far only in one LAN.
+- Two Macs in different networks, behind NAT: measured so far only in one LAN. `scripts/reach.sh` checks the
+  arguments the processes get and that a share still answers after Save, on one Mac; a device reaching a share
+  over Tailscale from another network has not been measured yet.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
   `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
   clipboard command through a stand-in for `pbcopy`, not the real `pbcopy`.

@@ -82,7 +82,10 @@ function showSettings(on) {
   $("main-view").hidden = on;
   $("settings-view").hidden = !on;
   $("settings-open").setAttribute("aria-expanded", String(on));
-  if (on) loadVersions();
+  if (on) {
+    loadVersions();
+    loadReach();
+  }
 }
 
 // Share a local service… and Add a device… of the menu bar menu open the window here.
@@ -455,6 +458,35 @@ $("join-yes").addEventListener("click", () => {
     notice(`Joined network ${netId}.`);
     await refresh();
   });
+});
+
+// The Tailscale switch and the peers, as the app keeps them.
+async function loadReach() {
+  try {
+    const r = await invoke("reach_settings");
+    $("reach-tailnet").checked = r.tailnet;
+    $("reach-peers").value = r.peers.join(", ");
+  } catch (e) {
+    notice(String(e), true);
+  }
+}
+
+$("reach-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const save = $("reach-save");
+  save.disabled = true;
+  try {
+    const r = await invoke("set_reach", { tailnet: $("reach-tailnet").checked, peers: $("reach-peers").value });
+    $("reach-tailnet").checked = r.tailnet;
+    $("reach-peers").value = r.peers.join(", ");
+    if (r.failed.length) notice(`Saved, but ${r.failed.join("; ")}.`, true);
+    else notice("Saved: what this Mac shares follows the new settings.");
+    await refresh();
+  } catch (e) {
+    notice(String(e), true);
+  } finally {
+    save.disabled = false;
+  }
 });
 
 $("login-item").addEventListener("change", async (ev) => {

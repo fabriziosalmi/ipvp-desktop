@@ -365,6 +365,35 @@ pub fn run(h: AppHandle, script: String) {
         }
         ok
       }
+      "reach" => {
+        // <on|off> <peers|->: Settings filled in and saved as a user would; done
+        // once the app runs with them and every share runs again.
+        let (sw, peers) = arg.split_once(' ').unwrap_or((arg, "-"));
+        let peers = if peers == "-" { "" } else { peers };
+        let want = crate::reach::Settings {
+          tailnet: sw == "on",
+          peers: crate::reach::peers(peers).unwrap_or_default(),
+        };
+        // Settings reads the saved values when it opens: fill it in after that.
+        let polls = || app.polls.load(std::sync::atomic::Ordering::SeqCst);
+        let seen = polls();
+        eval(
+          "if(document.getElementById('settings-view').hidden)document.getElementById('settings-open').click();".into(),
+        );
+        wait_until(&|| polls() >= seen + 2);
+        eval(format!(
+          "document.getElementById('reach-tailnet').checked={};document.getElementById('reach-peers').value={};\
+           document.getElementById('reach-form').requestSubmit();",
+          sw == "on",
+          js_string(peers)
+        ));
+        wait_until(&|| {
+          app
+            .procs
+            .lock()
+            .is_ok_and(|mut p| p.reach == want && p.shares("").iter().all(|s| s.stopped.is_none()))
+        })
+      }
       "scroll-end" => {
         eval("window.scrollTo(0, document.body.scrollHeight);".into());
         true
