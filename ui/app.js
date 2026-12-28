@@ -104,7 +104,51 @@ async function openService(name) {
   }
 }
 
+// The ports programs of this Mac listen on, offered next to the Share form;
+// a port already shared is left out.
+let listeners = [];
+let sharedPorts = "";
+const MAX_LISTENERS = 8;
+
+function renderListening() {
+  const box = $("listening");
+  const shared = new Set(sharedPorts.split(",").map(Number));
+  const free = listeners.filter((l) => !shared.has(l.port)).slice(0, MAX_LISTENERS);
+  box.hidden = free.length === 0;
+  const label = document.createElement("span");
+  label.className = "muted";
+  label.textContent = "Listening on this Mac:";
+  const buttons = free.map((l) => {
+    const b = serviceButton(`${l.port} ${l.program}`, () => {
+      $("share-name").value = l.name;
+      $("share-port").value = String(l.port);
+      $("share-form").requestSubmit();
+    });
+    b.type = "button";
+    b.dataset.port = String(l.port);
+    b.title = `Share port ${l.port} as ${l.name}`;
+    return b;
+  });
+  box.replaceChildren(label, ...buttons);
+}
+
+// lsof and ps take about 50 ms: read when the page loads, when the Share form
+// gets the focus and after a share, not at every poll.
+async function loadListening() {
+  try {
+    listeners = await invoke("listening");
+  } catch {
+    listeners = [];
+  }
+  renderListening();
+}
+
 function renderShares(shares) {
+  const ports = shares.map((s) => s.port).join(",");
+  if (ports !== sharedPorts) {
+    sharedPorts = ports;
+    renderListening();
+  }
   const ul = $("shares");
   ul.replaceChildren();
   for (const s of shares) {
@@ -264,6 +308,7 @@ $("share-form").addEventListener("submit", (ev) => {
       r.idle,
     );
     await refresh();
+    loadListening();
   });
 });
 
@@ -332,5 +377,7 @@ $("login-item").addEventListener("change", async (ev) => {
 
 invoke("login_item").then((on) => { $("login-item").checked = on; }).catch(() => {});
 invoke("ui_ready");
+loadListening();
+$("share-form").addEventListener("focusin", loadListening);
 refresh();
 setInterval(refresh, 1000);
