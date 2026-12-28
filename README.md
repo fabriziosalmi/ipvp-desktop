@@ -139,6 +139,14 @@ outside the app, presses Restart in the window and checks the name through the p
 PR #12 (commit `fada30b`), one run on the laptop and three on a Mac mini passed: the window showed `ipvp expose was
 killed (signal 9)`, Restart started a new `ipvp expose` on the same port, and the proxy served the local page.
 
+### Device names
+
+`scripts/device-names.sh` gives another device a name in the window of a second debug instance, quits it,
+starts it again and clears the name (N1-N4). On commit `5e2e4ca`, two runs on the laptop and three on a Mac mini
+passed. The step that saves waits until the page has asked for two more snapshots, so it has redrawn with the
+form open: with a fixed 1.5 s pause instead, the Mac mini saw no redraw, and the check that a redraw leaves the
+form alone (B53) passed with the guard removed.
+
 ### Start at login
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
