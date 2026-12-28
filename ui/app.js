@@ -362,7 +362,10 @@ async function refresh() {
     dot.className = up ? "dot ok" : "dot bad";
     $("headline").textContent = up ? "This Mac is on ipvp" : "ipvp is not answering";
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    let peers = "daemon stopped";
+    // Down: the app starts ipvp up again within seconds, or says why it cannot.
+    let peers = s.daemon_error
+      ? `ipvp up did not start again: ${s.daemon_error}. Trying again every 5 s`
+      : "ipvp up stopped: starting it again";
     let detail = "";
     if (up && s.devices !== null) {
       // Devices are counted from the services they publish; the peer count is

@@ -63,6 +63,12 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   settings, and `ipvp up` first when the peers changed; a share that does not start again stays in the list,
   stopped, with why. New peers are refused while `ipvp up` was started outside the app. The settings are kept in
   `~/.ipvp/desktop-reach.json` (0600) and the next launch starts with them.
+- **ipvp up is kept running**: every 2 s the app checks that a daemon answers on its ports. When none does, its
+  own `ipvp up` ended or the one started outside the app was stopped, it starts its own again; the shares keep
+  running, their `ipvp expose` finds the new daemon by itself and serves again (measured on a Mac mini, 4 runs:
+  after a `kill -9` of `ipvp up`, the daemon answered again after 2.0-2.1 s and the share after 2.1-2.2 s). A start that fails is tried again
+  every 5 s, and the window says why, with the last line `ipvp up` printed (for a port another program holds).
+  Nothing starts `ipvp up` again once the app quits.
 - **Start at login** (in Settings): off until the box is ticked. Ticked, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
@@ -261,6 +267,7 @@ scripts/tray-menu.sh                  # the menu bar menu: its first line, a ser
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
+scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
