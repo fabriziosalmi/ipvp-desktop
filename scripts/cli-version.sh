@@ -59,12 +59,12 @@ mkdir -p "$work/bin"
 ln -s "$work/Cellar/ipvp/0.0.1/bin/ipvp" "$work/bin/ipvp"
 ok=1
 run old "$work/bin" "(showSettings(true), !$line.hidden && $line.classList.contains(\"warn\") && $line.textContent.includes(\"ipvp 0.0.1 (fake) at $work/bin/ipvp, older than the app\") && $line.textContent.includes(\"brew upgrade fabriziosalmi/ipvp/ipvp\"))" && ok=0
-check V1 $ok "an older Homebrew ipvp: $(grep -Eo -- '-> [a-z]+$' "$work/old.log" | tail -1)"
+check V1 $ok "an older Homebrew ipvp: $(grep -Eo -- '-> (true|false)' "$work/old.log" | tail -1)"
 
 # V2: the app's own version.
 same="$("$ipvp" version | head -1)"
 fake "$work/same" "$same"
 ok=1
 run same "$work/same" "(showSettings(true), !$line.hidden && $line.classList.contains(\"muted\") && $line.textContent.includes(\"$same at $work/same/ipvp, the app's version\"))" && ok=0
-check V2 $ok "an ipvp of the app's version ($same): $(grep -Eo -- '-> [a-z]+$' "$work/same.log" | tail -1)"
+check V2 $ok "an ipvp of the app's version ($same): $(grep -Eo -- '-> (true|false)' "$work/same.log" | tail -1)"
 exit "$fail"
