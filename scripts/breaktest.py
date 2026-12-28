@@ -157,6 +157,12 @@ CASES = [
     ("B42", "the window's Restart button shares a stopped service again",
      "ui/app.js", 'serviceButton("Restart",', 'serviceButton("Restart later",',
      "sh:scripts/stopped-share.sh"),
+    ("B43", "the device count leaves this Mac out",
+     "src-tauri/src/daemon.rs", ".filter(|z| *z != zone)", ".filter(|_| true)",
+     "daemon::tests::devices_are_counted_once_each_and_this_mac_is_not_one_of_them"),
+    ("B44", "a device with several services is counted once",
+     "src-tauri/src/daemon.rs", "let devices: std::collections::BTreeSet<&str> = self", "let devices: Vec<&str> = self",
+     "daemon::tests::devices_are_counted_once_each_and_this_mac_is_not_one_of_them"),
 ]
 
 

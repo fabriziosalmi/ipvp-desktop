@@ -22,6 +22,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **A share that stops on its own**: when its `ipvp expose` ends, the share stays in the list, marked stopped
   with the reason (the exit code or the signal, and ipvp's last error line when it exited with an error), next to
   Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
+- **The header** says how many other devices of the network share a service; the number of peer addresses that
+  answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
@@ -193,10 +195,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 
 ## Not done yet
 
-- Devices that publish nothing: the daemon knows them only as peer addresses, so the list shows only their count.
-  That count is not a count of devices: since ipvp 0.11.0 it counts the addresses that answered in the last
-  2 minutes, and it includes this Mac's own `ipvp expose` processes, each seen at its loopback and its LAN
-  address.
+- Devices that publish nothing are not counted: the header counts the other devices that share at least one
+  service (from `GET /services`). The peer count, in the header's tooltip, is a count of addresses that answered
+  in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.

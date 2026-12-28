@@ -52,6 +52,8 @@ struct Snapshot {
   status: Option<serde_json::Value>,
   /// None when the daemon has no service list (older than ipvp 0.10.0) or is down.
   network: Option<daemon::Services>,
+  /// Other devices that publish a service; None without a service list.
+  devices: Option<usize>,
   shares: Vec<ShareInfo>,
 }
 
@@ -145,12 +147,18 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
   let net_id = boot.net_id.clone();
   let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
   let shares = boot.zone_id.as_deref().map(|z| procs.shares(z)).unwrap_or_default();
+  let network = daemon::services(&app.paths.ports);
+  let devices = network
+    .as_ref()
+    .zip(boot.zone_id.as_deref())
+    .map(|(n, z)| n.other_devices(z));
   Ok(Snapshot {
     boot,
     net_id,
     attached: procs.attached,
     status: daemon::status(&app.paths.ports),
-    network: daemon::services(&app.paths.ports),
+    network,
+    devices,
     shares,
   })
 }
