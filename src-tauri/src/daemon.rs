@@ -834,7 +834,7 @@ mod tests {
     let p = fake_ipvp(
       &home,
       "echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'\nsleep 0.3\n\
-       echo 'net key refused by the daemon' >&2\necho 'open it: curl -x ...'\nexit 3\n",
+       echo 'net key refused by the daemon' >&2\nsleep 0.2\necho 'open it: curl -x ...'\nsleep 0.2\nexit 3\n",
     );
     let pidfile = home.join("children.pid");
     let mut c = Cleanup(Processes::with_pidfile(pidfile.clone()), home);
@@ -866,7 +866,7 @@ mod tests {
     let p = fake_ipvp(
       &home,
       "echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'\nsleep 0.3\n\
-       echo 'stored record 1' >&2\nkill -9 $$\n",
+       echo 'stored record 1' >&2\nsleep 0.2\nkill -9 $$\n",
     );
     let mut c = Cleanup(Processes::default(), home);
     let procs = &mut c.0;
