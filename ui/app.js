@@ -7,6 +7,66 @@ let zone = null;
 let pairingLink = null;
 // The services this launch could not share again are told once.
 let toldNotRestored = false;
+// zone_id -> the name this Mac gives that device (kept by the app, never sent).
+let deviceNames = {};
+// The device being renamed: the list is not drawn again meanwhile, so the poll
+// every second does not take away what is being typed.
+let renaming = null;
+
+function deviceLabel(dev) {
+  return dev === zone ? "This Mac" : deviceNames[dev] || `Device ${dev}`;
+}
+
+// The heading of a device in the network list, with Rename for the other devices.
+function deviceHead(dev) {
+  const head = document.createElement("div");
+  head.className = "device-head";
+  head.dataset.zone = dev;
+  const h = document.createElement("h3");
+  h.textContent = deviceLabel(dev);
+  h.title = `zone ${dev}`;
+  head.append(h);
+  if (dev !== zone) {
+    head.append(serviceButton("Rename", () => renameForm(head, dev)));
+  }
+  return head;
+}
+
+function renameForm(head, dev) {
+  renaming = dev;
+  const form = document.createElement("form");
+  form.className = "row rename";
+  const input = document.createElement("input");
+  input.className = "grow";
+  input.value = deviceNames[dev] || "";
+  input.maxLength = 32;
+  input.placeholder = `Name for ${dev}`;
+  input.setAttribute("aria-label", `Name for device ${dev}`);
+  input.spellcheck = false;
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save";
+  const done = () => {
+    renaming = null;
+    refresh();
+  };
+  const cancel = serviceButton("Cancel", done);
+  cancel.type = "button";
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") done();
+  });
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    act(form, async () => {
+      await invoke("name_device", { zone: dev, name: input.value });
+      notice(input.value.trim() ? `Device ${dev} is now ${input.value.trim()} on this Mac.` : `Device ${dev} has no name now.`);
+      done();
+    });
+  });
+  form.append(input, save, cancel);
+  head.replaceChildren(form);
+  input.focus();
+}
 
 function notice(text, bad = false) {
   const n = $("notice");
@@ -102,6 +162,7 @@ function serviceButton(text, onclick) {
 
 // The services of the network, one group per device (the key that publishes them).
 function renderNetwork(net, up) {
+  if (renaming) return;
   const box = $("devices");
   box.replaceChildren();
   const empty = $("net-empty");
@@ -122,8 +183,7 @@ function renderNetwork(net, up) {
   // This Mac first, then the other devices in the order the daemon sorted them.
   const order = [...groups.keys()].sort((a, b) => (a === zone ? -1 : b === zone ? 1 : 0));
   for (const dev of order) {
-    const h = document.createElement("h3");
-    h.textContent = dev === zone ? "This Mac" : `Device ${dev}`;
+    const h = deviceHead(dev);
     const ul = document.createElement("ul");
     ul.className = "list";
     for (const s of groups.get(dev)) {
@@ -185,6 +245,7 @@ async function refresh() {
       notice(s.boot.not_restored.join(" · "), true);
     }
   }
+  deviceNames = s.device_names || {};
   renderShares(s.shares);
   renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null);
 }

@@ -12,6 +12,12 @@
 //!   open <dir>        open web.<zone_id in <dir>/zone>
 //!   open-listed <dir> press Open on web.<zone_id in <dir>/zone> in the network list
 //!   login-item on|off press "Start IPVP at login" until it is on or off
+//!   rename-device <dir> <name>
+//!                     press Rename on the device whose zone_id is in <dir>/zone,
+//!                     type <name> and save
+//!   device-name <dir> <name>
+//!                     passes while the app keeps <name> (empty: no name) for the
+//!                     device whose zone_id is in <dir>/zone
 //!   hidden            passes only while the main window is not on screen
 //!   wait <ms>         pause
 //!
@@ -159,6 +165,50 @@ pub fn run(h: AppHandle, script: String) {
           h.webview_windows().keys().any(|l| l.starts_with("svc-"))
         });
         listed && opened
+      }
+      "rename-device" => {
+        let (d, name) = arg.split_once(' ').unwrap_or((arg, ""));
+        let zone_file = Path::new(d).join("zone");
+        wait_until(&|| zone_file.is_file());
+        let z = std::fs::read_to_string(&zone_file)
+          .unwrap_or_default()
+          .trim()
+          .to_string();
+        let head = format!(
+          "[...document.querySelectorAll('.device-head')].find(h=>h.dataset.zone==={})",
+          js_string(&z)
+        );
+        let stored = || {
+          app
+            .device_names
+            .lock()
+            .is_ok_and(|n| n.get(&z).map_or("", String::as_str) == name.trim())
+        };
+        // The heading appears at the page's poll once the device's services are
+        // listed: press Rename, then fill the form and save, until the app keeps it.
+        // The form is filled 1.5 s after the press, past the page's next redraw
+        // (every second), as a user who takes a moment to type.
+        let rename = format!(
+          "{{const h={head};if(h&&!h.querySelector('form'))[...h.querySelectorAll('button')].find(b=>b.textContent==='Rename')?.click();}}"
+        );
+        let save = format!(
+          "{{const f={head}?.querySelector('form');if(f){{f.querySelector('input').value={};f.requestSubmit();}}}}",
+          js_string(name)
+        );
+        wait_until(&|| {
+          eval(rename.clone());
+          std::thread::sleep(Duration::from_millis(1500));
+          eval(save.clone());
+          std::thread::sleep(Duration::from_millis(500));
+          stored()
+        })
+      }
+      "device-name" => {
+        let (d, name) = arg.split_once(' ').unwrap_or((arg, ""));
+        let z = std::fs::read_to_string(Path::new(d).join("zone")).unwrap_or_default();
+        let kept = app.device_names.lock().ok().and_then(|n| n.get(z.trim()).cloned());
+        timing(&app, &format!("device name {:?}", kept.as_deref().unwrap_or("")));
+        kept.as_deref().unwrap_or("") == name.trim()
       }
       "login-item" => {
         // Press the page's checkbox; on/off is the state it must end in.
