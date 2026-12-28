@@ -25,6 +25,14 @@ body {
 }
 header { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
 header .dot { margin-top: 5px; }
+button.settings-btn { padding: 4px; margin-top: 2px; }
+button.settings-btn .icon { width: 20px; height: 20px; }
+button.settings-btn[aria-expanded="true"] { color: var(--accent); }
+.settings-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.settings-head .settings-title { margin: 0; }
+#main-view[hidden], #settings-view[hidden] { display: none; }
+#open-form { margin-bottom: 4px; }
+.versions { margin: 6px 2px 0; font-size: 12px; }
 h1 { font-size: 19px; margin: 0 0 2px; font-weight: 600; }
 h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0 0 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--fg); }
 .sprite { display: none; }
@@ -64,6 +72,10 @@ button:disabled { opacity: .5; cursor: default; }
 .list li { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
 .list li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .list li button { padding: 5px 12px; }
+/* A share's row: the name keeps room, a warning goes on its own line below. */
+#shares li { flex-wrap: wrap; }
+#shares li .name { min-width: 120px; }
+#shares li .warn { order: 10; flex-basis: 100%; white-space: normal; }
 .mono { font-family: ui-monospace, Menlo, monospace; }
 .listening { margin: 12px 0 0; }
 .listening[hidden] { display: none; }

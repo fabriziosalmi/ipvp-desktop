@@ -10,7 +10,10 @@
 #   M1  B's menu lists web.<zone of A> under "mini2"
 #   M2  the entry opened a window of B that loaded the service: one request to A's server
 #   M3  the first line of B's menu says it is on ipvp and that 1 other device shares services
-#   M4  on A, started hidden, Share a local service… puts the window on screen
+#   M4  on A, started hidden, Share a local service… puts the window on screen with
+#       the focus in the Share form's Name field
+#   M6  on A, Add a device… opens Settings with the focus on Show pairing code
+#   M7  Settings shows the version of the app and of the bundled ipvp
 #   M5  Copy zone ID hands B's zone_id to the clipboard command: B runs with
 #       IPVP_DESKTOP_PBCOPY (debug builds only) set to a script that writes to a
 #       file, so the clipboard of this Mac is not touched
@@ -45,10 +48,14 @@ wait_line() { # <seconds> <ERE> <log>
 }
 
 port=18087
+# What the page shows after each shortcut of the menu, read through the e2e expect step.
+share_focus="expect !document.getElementById('main-view').hidden && document.activeElement.id==='share-name'"
+versions="expect /^IPVP [0-9]+[.][0-9]+[.][0-9]+ · ipvp [0-9]+[.][0-9]+[.][0-9]+ [(][0-9a-f]+[)]\$/.test(document.getElementById('versions').textContent)"
+pair_focus="expect !document.getElementById('settings-view').hidden && document.activeElement.id==='pair-show'"
 (cd "$work/www" && exec python3 -m http.server "$port" --bind 127.0.0.1) > "$work/www.log" 2>&1 &
 pids+=($!)
 IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=14000 \
-  IPVP_DESKTOP_E2E="share $port; export $work/x; hidden; tray-action share; wait 120000" "$app" --autostart > "$work/a.log" 2>&1 &
+  IPVP_DESKTOP_E2E="share $port; export $work/x; hidden; tray-action share; $share_focus; tray-action pair; $pair_focus; $versions; wait 120000" "$app" --autostart > "$work/a.log" 2>&1 &
 pids+=($!)
 n=300; until [ -s "$work/x/pairing" ]; do n=$((n - 1)); [ "$n" -gt 0 ] || { cat "$work/a.log"; exit 1; }; sleep 0.1; done
 cp "$work/x/pairing" "$work/y/pairing"; chmod 600 "$work/y/pairing"
@@ -74,9 +81,16 @@ wait_line 40 "e2e tray-status .* (done|FAILED)" "$work/b.log" || true
 ok=1; grep -q "e2e tray-status $status done" "$work/b.log" && ok=0
 check M3 $ok "B's menu starts with: $(sed -n 's/^TIMING tray status "\(.*\)" [0-9]*ms$/\1/p' "$work/b.log" | tail -1)"
 wait_line 40 "e2e tray-action share (done|FAILED)" "$work/a.log" || true
+wait_line 40 "e2e expect .*versions.* (done|FAILED)" "$work/a.log" || true
 ok=1
-if grep -q "e2e hidden done" "$work/a.log" && grep -q "e2e tray-action share done" "$work/a.log"; then ok=0; fi
-check M4 $ok "A started hidden, and Share a local service… put its window on screen"
+if grep -q "e2e hidden done" "$work/a.log" && grep -q "e2e tray-action share done" "$work/a.log" \
+  && grep -Fq "e2e $share_focus done" "$work/a.log"; then ok=0; fi
+check M4 $ok "A started hidden, and Share a local service… put its window on screen, the focus in Name"
+ok=1
+if grep -q "e2e tray-action pair done" "$work/a.log" && grep -Fq "e2e $pair_focus done" "$work/a.log"; then ok=0; fi
+check M6 $ok "Add a device… opened Settings with the focus on Show pairing code"
+ok=1; grep -Fq "e2e $versions done" "$work/a.log" && ok=0
+check M7 $ok "Settings shows IPVP <x.y.z> · ipvp <x.y.z> (<commit>)"
 wait_line 40 "e2e export $work/z (done|FAILED)" "$work/b.log" || true
 ok=1; if [ -s "$work/z/zone" ] && [ "$(cat "$work/clip" 2>/dev/null)" = "$(cat "$work/z/zone")" ]; then ok=0; fi
 check M5 $ok "Copy zone ID handed B's zone_id to the clipboard command"

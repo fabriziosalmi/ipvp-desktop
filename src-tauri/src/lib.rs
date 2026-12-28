@@ -34,8 +34,10 @@ struct App {
   device_names: Mutex<std::collections::BTreeMap<String, String>>,
   /// How many snapshots the page has asked for: it redraws after each one.
   polls: std::sync::atomic::AtomicU64,
-  /// The services part of the menu bar menu, as it was last set.
+  /// The menu bar menu, as it was last set.
   tray_items: Mutex<Vec<tray::Item>>,
+  /// The last value the page reported to an e2e step (debug builds only).
+  e2e_value: Mutex<Option<String>>,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -141,6 +143,44 @@ fn set_login_item(handle: AppHandle, on: bool) -> Result<bool, String> {
   let al = handle.autolaunch();
   if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())?;
   al.is_enabled().map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct Versions {
+  app: String,
+  ipvp: String,
+}
+
+/// The version of the app and the first line of the bundled `ipvp version`.
+#[tauri::command(async)]
+fn versions(app: State<'_, App>) -> Result<Versions, String> {
+  let out = std::process::Command::new(&app.paths.bin)
+    .arg("version")
+    .output()
+    .map_err(|e| format!("ipvp version: {e}"))?;
+  let ipvp = String::from_utf8_lossy(&out.stdout)
+    .lines()
+    .next()
+    .unwrap_or("")
+    .trim()
+    .to_string();
+  if !out.status.success() || ipvp.is_empty() {
+    return Err(format!("ipvp version: {}", out.status));
+  }
+  Ok(Versions {
+    app: env!("CARGO_PKG_VERSION").into(),
+    ipvp,
+  })
+}
+
+/// A value of the page for an e2e step to read. A release build keeps nothing.
+#[tauri::command]
+fn e2e_report(app: State<'_, App>, value: String) {
+  if cfg!(debug_assertions)
+    && let Ok(mut v) = app.e2e_value.lock()
+  {
+    *v = Some(value);
+  }
 }
 
 #[tauri::command]
@@ -504,7 +544,9 @@ pub fn run() {
       unshare,
       open_service,
       pairing,
-      join
+      join,
+      versions,
+      e2e_report
     ])
     .setup(move |a| {
       let home = std::env::var_os("IPVP_DESKTOP_HOME")
@@ -539,6 +581,7 @@ pub fn run() {
         device_names,
         polls: Default::default(),
         tray_items: Default::default(),
+        e2e_value: Default::default(),
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));
