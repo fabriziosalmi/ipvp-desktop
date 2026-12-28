@@ -1,4 +1,5 @@
 mod daemon;
+mod devices;
 #[cfg(debug_assertions)]
 mod e2e;
 mod identity;
@@ -28,6 +29,10 @@ struct App {
   boot: Mutex<Boot>,
   /// The main page has loaded its script and can take clicks.
   ui_ready: std::sync::atomic::AtomicBool,
+  /// The names this Mac gives other devices (zone_id -> name).
+  device_names: Mutex<std::collections::BTreeMap<String, String>>,
+  /// How many snapshots the page has asked for: it redraws after each one.
+  polls: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -54,6 +59,8 @@ struct Snapshot {
   network: Option<daemon::Services>,
   /// Other devices that publish a service; None without a service list.
   devices: Option<usize>,
+  /// zone_id -> the name this Mac gives that device.
+  device_names: std::collections::BTreeMap<String, String>,
   shares: Vec<ShareInfo>,
 }
 
@@ -143,6 +150,7 @@ fn ui_ready(app: State<'_, App>) {
 // Off the main thread: it can wait for a lock that boot or another command holds.
 #[tauri::command(async)]
 fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
+  app.polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
   let boot = app.boot.lock().map_err(|e| e.to_string())?.clone();
   let net_id = boot.net_id.clone();
   let mut procs = app.procs.lock().map_err(|e| e.to_string())?;
@@ -159,6 +167,7 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
     status: daemon::status(&app.paths.ports),
     network,
     devices,
+    device_names: app.device_names.lock().map_err(|e| e.to_string())?.clone(),
     shares,
   })
 }
@@ -183,6 +192,14 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
   }
   timing(&app, &format!("shared {}", info.name));
   Ok(info)
+}
+
+/// Names another device of the network, or clears its name when `name` is empty.
+#[tauri::command]
+fn name_device(app: State<'_, App>, zone: String, name: String) -> Result<(), String> {
+  let all = devices::set(&devices::path(&app.paths.dir()), &zone, &name)?;
+  *app.device_names.lock().map_err(|e| e.to_string())? = all;
+  Ok(())
 }
 
 // Off the main thread: it can wait for a lock that boot or another command holds.
@@ -382,6 +399,7 @@ pub fn run() {
       snapshot,
       share,
       restart_share,
+      name_device,
       unshare,
       open_service,
       pairing,
@@ -407,14 +425,18 @@ pub fn run() {
         logs = logs.join(format!("ports+{offset}"));
       }
       std::fs::create_dir_all(&logs)?;
+      let paths = Paths { home, bin, ports };
+      let device_names = Mutex::new(devices::load(&devices::path(&paths.dir())));
       a.manage(App {
-        paths: Paths { home, bin, ports },
+        paths,
         log: logs.join("ipvp-up.log"),
         pidfile: logs.join("children.pid"),
         started,
         procs: Mutex::new(Processes::with_pidfile(logs.join("children.pid"))),
         boot: Mutex::new(Boot::default()),
         ui_ready: Default::default(),
+        device_names,
+        polls: Default::default(),
       });
       let h = a.handle().clone();
       std::thread::spawn(move || boot(&h.state::<App>()));

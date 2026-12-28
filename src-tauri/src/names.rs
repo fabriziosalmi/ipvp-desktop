@@ -20,7 +20,8 @@ pub fn label(s: &str) -> Result<String, String> {
 }
 
 /// A zone_id: 16 characters of the lowercase base32 alphabet (a-z, 2-7).
-fn zone(s: &str) -> bool {
+/// A zone_id: 16 characters of base32.
+pub fn zone(s: &str) -> bool {
   s.len() == 16 && s.bytes().all(|c| c.is_ascii_lowercase() || (b'2'..=b'7').contains(&c))
 }
 

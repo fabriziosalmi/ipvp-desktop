@@ -28,6 +28,9 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
   0.10.0.
+- **Rename a device**: gives another device of the network a name on this Mac, in place of `Device <zone_id>`.
+  The name is at most 32 characters, with no control characters; an empty name removes it. Names are kept in
+  `~/.ipvp/desktop-devices.json` (0600) and never leave this Mac: the other devices do not see them.
 - **Open a service**: opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
   (`127.0.0.1:7380`). No resolver, no system proxy and no admin prompt are needed. Each service window keeps its
   browsing data apart from the app and from other services, cannot call the app's commands (Tauri refuses them
@@ -136,6 +139,14 @@ outside the app, presses Restart in the window and checks the name through the p
 PR #12 (commit `fada30b`), one run on the laptop and three on a Mac mini passed: the window showed `ipvp expose was
 killed (signal 9)`, Restart started a new `ipvp expose` on the same port, and the proxy served the local page.
 
+### Device names
+
+`scripts/device-names.sh` gives another device a name in the window of a second debug instance, quits it,
+starts it again and clears the name (N1-N4). On commit `5e2e4ca`, two runs on the laptop and three on a Mac mini
+passed. The step that saves waits until the page has asked for two more snapshots, so it has redrawn with the
+form open: with a fixed 1.5 s pause instead, the Mac mini saw no redraw, and the check that a redraw leaves the
+form alone (B53) passed with the guard removed.
+
 ### Start at login
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
@@ -185,6 +196,7 @@ python3 scripts/breaktest.py          # disables each check in turn; its test mu
 scripts/login-item.sh                 # start at login, end to end, in a temporary HOME
 scripts/relaunch.sh                   # shared services after a restart
 scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
+scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)

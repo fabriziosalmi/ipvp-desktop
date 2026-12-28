@@ -59,4 +59,7 @@ button:disabled { opacity: .5; cursor: default; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; margin: 4px 2px 8px; }
 label.check input { width: auto; }
 h3 { font-size: 12px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }
+.device-head { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 28px; }
+.device-head h3 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-head form { flex: 1; }
 #net-empty:empty { display: none; }

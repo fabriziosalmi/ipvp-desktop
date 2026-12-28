@@ -37,8 +37,14 @@ fn read(path: &Path) -> Result<Option<File>, String> {
 /// Writes the whole file under a temporary name, then renames it over the old
 /// one, so a crash leaves either the old list or the new one.
 fn write(path: &Path, f: &File) -> Result<(), String> {
+  write_json(path, f)
+}
+
+/// Writes `value` as JSON to `path` (0600) under a temporary name, then renames it
+/// over the old file.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
   let tmp = path.with_extension("json.tmp");
-  let text = serde_json::to_string_pretty(f).map_err(|e| e.to_string())?;
+  let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
   let _ = std::fs::remove_file(&tmp);
   std::fs::OpenOptions::new()
     .write(true)
