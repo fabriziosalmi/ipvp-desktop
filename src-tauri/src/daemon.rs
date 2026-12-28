@@ -1347,16 +1347,18 @@ mod tests {
     let t0 = Instant::now();
     assert_eq!(procs.keep_daemon(&p, &log, t0), Kept::Failed);
     let why = procs.daemon_error.clone().unwrap_or_default();
-    // The reason ipvp gave, without its time stamp, and not the log's path.
+    // The reason ipvp gave (0.13.0 names a port another program holds), without its
+    // time stamp, and not the log's path.
+    let taken = format!("): :{} is taken by another program", p.ports.ctrl);
     assert!(
-      why.contains("ipvp up exited") && why.contains("): listen udp") && why.contains("address already in use"),
+      why.contains("ipvp up exited") && why.contains(&taken) && why.contains("lsof -nP -iUDP:"),
       "{why}"
     );
     assert!(procs.daemon.is_none());
     let tries = || {
       std::fs::read_to_string(&log)
         .unwrap_or_default()
-        .matches("address already in use")
+        .matches("is taken by another program")
         .count()
     };
     assert_eq!(tries(), 1);
