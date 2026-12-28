@@ -38,7 +38,7 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   in `/opt/homebrew/bin` or `/usr/local/bin` (an app opened from the Finder has neither on its PATH), Settings
   shows its `ipvp version` and where it is, next to the bundled one. Another version is shown as a warning, since
   an `ipvp up` started from the terminal is the daemon the app then attaches to; an older Homebrew one comes with
-  `brew upgrade fabriziosalmi/ipvp/ipvp`. One that does not answer within 2 s is named as such.
+  `brew upgrade fabriziosalmi/ipvp/ipvp`. One that does not answer within 5 s is named as such.
 - **The header** shows the zone_id and the net_id, each with a button that copies it, and how many other devices
   of the network share a service; the number of peer addresses that
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.

@@ -48,7 +48,9 @@ fn executable(p: &Path) -> bool {
     .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The first line `bin version` prints, waited for at most 2 s.
+/// The first line `bin version` prints, waited for at most 5 s: the first run of a
+/// program macOS has not seen yet waits for its check (0.2-0.4 s measured for a new
+/// script, more under load).
 pub fn version_of(bin: &Path) -> Result<String, String> {
   let mut c = Command::new(bin)
     .arg("version")
@@ -57,7 +59,7 @@ pub fn version_of(bin: &Path) -> Result<String, String> {
     .stderr(Stdio::null())
     .spawn()
     .map_err(|e| format!("ipvp version: {e}"))?;
-  let deadline = Instant::now() + Duration::from_secs(2);
+  let deadline = Instant::now() + Duration::from_secs(5);
   let status = loop {
     match c.try_wait() {
       Ok(Some(st)) => break st,
@@ -65,7 +67,7 @@ pub fn version_of(bin: &Path) -> Result<String, String> {
       _ => {
         let _ = c.kill();
         let _ = c.wait();
-        return Err("ipvp version did not answer within 2 s".into());
+        return Err("ipvp version did not answer within 5 s".into());
       }
     }
   };
@@ -209,7 +211,11 @@ mod tests {
     let odd = fake(&t, "odd", "ipvp dev");
     let got = describe(odd.to_str().unwrap(), &[], &bundled, APP).unwrap();
     assert!(!got.same);
-    assert!(got.note.starts_with("not a version the app can compare"), "{}", got.note);
+    assert!(
+      got.note.starts_with("not a version the app can compare"),
+      "{}",
+      got.note
+    );
     let _ = fs::remove_dir_all(&t);
   }
 
@@ -227,7 +233,7 @@ mod tests {
   }
 
   #[test]
-  fn an_ipvp_that_does_not_answer_is_said_so_within_2_s() {
+  fn an_ipvp_that_does_not_answer_is_said_so_within_5_s() {
     let t = tmp("hang");
     let d = t.join("hang");
     fs::create_dir_all(&d).unwrap();
@@ -235,9 +241,9 @@ mod tests {
     fs::set_permissions(d.join("ipvp"), fs::Permissions::from_mode(0o755)).unwrap();
     let t0 = Instant::now();
     let got = describe(d.to_str().unwrap(), &[], &t.join("bundled"), APP).unwrap();
-    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+    assert!(t0.elapsed() < Duration::from_secs(6), "{:?}", t0.elapsed());
     assert!(!got.same);
-    assert_eq!(got.note, "it did not answer: ipvp version did not answer within 2 s");
+    assert_eq!(got.note, "it did not answer: ipvp version did not answer within 5 s");
     let _ = fs::remove_dir_all(&t);
   }
 }
