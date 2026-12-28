@@ -3,7 +3,7 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development, version 0.4.0, with ipvp 0.12.0. `scripts/release-macos.sh` builds a DMG signed with a
+Status: development, version 0.4.1, with ipvp 0.12.1. `scripts/release-macos.sh` builds a DMG signed with a
 Developer ID and notarized by Apple; each release's DMG is on the GitHub Releases page.
 
 ## What it does
@@ -243,7 +243,9 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
   in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
 - Two Macs in different networks, behind NAT: measured so far only in one LAN. `scripts/reach.sh` checks the
   arguments the processes get and that a share still answers after Save, on one Mac; a device reaching a share
-  over Tailscale from another network has not been measured yet.
+  over Tailscale from another network has not been measured yet. With ipvp 0.12.1, three nodes that reach each
+  other only over Tailscale (multicast off, one configured peer each) list each other's services and open them;
+  that run used the ipvp command line, not the app.
 - The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
   `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
   clipboard command through a stand-in for `pbcopy`, not the real `pbcopy`.
