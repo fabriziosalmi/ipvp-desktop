@@ -1,3 +1,16 @@
+// println! panics when stdout is a pipe whose reader has gone (a run from a
+// terminal piped into `head`), and a panic in a WebKit callback aborts the app.
+// Every line goes through say! instead; clippy refuses a print macro elsewhere.
+#![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+
+/// Writes one line to stdout and drops a write error: a log line never ends the app.
+macro_rules! say {
+  ($($arg:tt)*) => {{
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), $($arg)*);
+  }};
+}
+
 mod daemon;
 mod devices;
 #[cfg(debug_assertions)]
@@ -72,14 +85,14 @@ struct Snapshot {
 
 /// Prints how long a step took since launch, for the first-30-seconds measurement.
 fn timing(app: &App, what: &str) {
-  println!("TIMING {what} {}ms", app.started.elapsed().as_millis());
+  say!("TIMING {what} {}ms", app.started.elapsed().as_millis());
 }
 
 fn boot(app: &App) {
   let result = (|| -> Result<(bool, daemon::Identity), String> {
     let reaped = daemon::reap_orphans(&app.pidfile, &app.paths.bin);
     if reaped > 0 {
-      println!("stopped {reaped} ipvp process(es) left by a previous run");
+      say!("stopped {reaped} ipvp process(es) left by a previous run");
     }
     let created = daemon::ensure_identity(&app.paths)?;
     let id = daemon::identity(&app.paths)?;
@@ -113,7 +126,7 @@ fn boot(app: &App) {
   }
   timing(app, &format!("restore done={} failed={}", done.len(), failed.len()));
   for f in &failed {
-    println!("not restored: {f}");
+    say!("not restored: {f}");
   }
   if let Ok(mut b) = app.boot.lock() {
     b.not_restored = failed;
@@ -304,7 +317,7 @@ fn set_reach(app: State<'_, App>, tailnet: bool, peers: String) -> Result<Applie
   procs.reach = new.clone();
   let failed = procs.restart_running(&app.paths, &app.log, &zone, new_peers)?;
   for f in &failed {
-    println!("{f}");
+    say!("{f}");
   }
   timing(
     &app,
@@ -347,7 +360,7 @@ async fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
   let reach = tauri::async_runtime::spawn_blocking(move || daemon::reach(&ports, &probe))
     .await
     .map_err(|e| e.to_string())?;
-  println!(
+  say!(
     "TIMING reached {name} {reach:?} {}ms after open",
     started.elapsed().as_millis()
   );
@@ -387,11 +400,11 @@ async fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
         PageLoadEvent::Started => "page-started",
         PageLoadEvent::Finished => "page-finished",
       };
-      println!("TIMING {ev} {shown} {}ms after open", started.elapsed().as_millis());
+      say!("TIMING {ev} {shown} {}ms after open", started.elapsed().as_millis());
     })
     .build()
     .map_err(|e| e.to_string())?;
-  println!("TIMING window-built {}ms after open", started.elapsed().as_millis());
+  say!("TIMING window-built {}ms after open", started.elapsed().as_millis());
   Ok(())
 }
 
