@@ -314,7 +314,29 @@ pub struct Processes {
   pidfile: Option<PathBuf>,
   /// The Settings that change the arguments of `ipvp up` and `ipvp expose`.
   pub reach: crate::reach::Settings,
+  /// Set as the app quits: from then on nothing starts `ipvp up` again.
+  pub quitting: bool,
+  /// Why the last start of `ipvp up` again failed, for the window.
+  pub daemon_error: Option<String>,
+  /// No new start of `ipvp up` before this, after one failed.
+  retry_at: Option<Instant>,
 }
+
+/// What `keep_daemon` found.
+#[derive(Debug, PartialEq)]
+pub enum Kept {
+  /// A daemon answers, or ours still runs.
+  Running,
+  /// None answered; a new one was started and answers.
+  Started,
+  /// None answered and the new one did not start; the reason is in `daemon_error`.
+  Failed,
+  /// None answers, and the last start failed less than `RETRY` ago.
+  Waiting,
+}
+
+/// The pause after a start of `ipvp up` that failed, before the next one.
+pub const RETRY: Duration = Duration::from_secs(5);
 
 /// The arguments of `ipvp up`: this app's ports, multicast, the net_key once
 /// there is one, and the peers of Settings.
@@ -438,6 +460,8 @@ impl Processes {
     }
     let args = up_args(p, &self.reach);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Where this start begins in the log, for its last line if it fails.
+    let from = std::fs::metadata(log).map(|m| m.len()).unwrap_or(0);
     // Append: a process from a previous run may still hold the file open.
     let logf = std::fs::OpenOptions::new()
       .create(true)
@@ -463,7 +487,8 @@ impl Processes {
         && let Ok(Some(code)) = c.try_wait()
       {
         self.daemon = None;
-        return Err(format!("ipvp up exited ({code}): see {}", log.display()));
+        let why = last_line_since(log, from).unwrap_or_else(|| format!("see {}", log.display()));
+        return Err(format!("ipvp up exited ({code}): {why}"));
       }
       std::thread::sleep(Duration::from_millis(100));
     }
@@ -472,6 +497,45 @@ impl Processes {
       p.ports.metrics,
       log.display()
     ))
+  }
+
+  /// Starts `ipvp up` again once nothing answers on this app's ports: its own
+  /// daemon ended, or the one started outside the app was stopped. Ours, while it
+  /// runs, is left alone. A failed start is tried again after `RETRY`.
+  pub fn keep_daemon(&mut self, p: &Paths, log: &Path, now: Instant) -> Kept {
+    if self.quitting {
+      return Kept::Running;
+    }
+    if let Some(c) = self.daemon.as_mut() {
+      if let Ok(None) = c.try_wait() {
+        return Kept::Running;
+      }
+      self.daemon = None;
+      self.save_pids();
+    }
+    if status(&p.ports).is_some() {
+      // Ours ended and another daemon answers: the app now uses that one.
+      self.attached = true;
+      return Kept::Running;
+    }
+    if self.retry_at.is_some_and(|t| now < t) {
+      return Kept::Waiting;
+    }
+    self.attached = false;
+    match self.start_daemon(p, log) {
+      Ok(()) => {
+        self.retry_at = None;
+        self.daemon_error = None;
+        Kept::Started
+      }
+      Err(e) => {
+        // A daemon that started but did not answer in time is stopped, so the next try starts clean.
+        self.stop_daemon();
+        self.retry_at = Some(now + RETRY);
+        self.daemon_error = Some(e);
+        Kept::Failed
+      }
+    }
   }
 
   pub fn stop_daemon(&mut self) {
@@ -698,6 +762,21 @@ fn ended(st: ExitStatus) -> String {
   }
 }
 
+/// The last line written to `log` past its first `from` bytes, without the time
+/// stamp Go's log package puts in front ("2006/01/02 15:04:05 ").
+fn last_line_since(log: &Path, from: u64) -> Option<String> {
+  use std::io::{Read, Seek, SeekFrom};
+  let mut f = std::fs::File::open(log).ok()?;
+  f.seek(SeekFrom::Start(from)).ok()?;
+  let mut tail = Vec::new();
+  f.take(64 * 1024).read_to_end(&mut tail).ok()?;
+  let tail = String::from_utf8_lossy(&tail);
+  let line = tail.lines().rev().map(str::trim).find(|l| !l.is_empty())?;
+  let b = line.as_bytes();
+  let stamped = b.len() > 20 && b[4] == b'/' && b[7] == b'/' && b[13] == b':' && b[19] == b' ';
+  Some(if stamped { &line[20..] } else { line }.to_string())
+}
+
 /// SIGTERM first, so ipvp can say goodbye on the network; SIGKILL after 2s.
 fn stop(c: &mut Child) {
   // The pid is our own child, still unreaped, so it cannot name another process.
@@ -766,6 +845,10 @@ mod tests {
   impl Drop for Cleanup {
     fn drop(&mut self) {
       self.0.stop_all();
+      // Also what the app lost track of (a break-test can make it): every ipvp of this home.
+      let _ = Command::new("pkill")
+        .args(["-TERM", "-f", "--", &format!("--net-key {}/", self.1.display())])
+        .status();
       let _ = std::fs::remove_dir_all(&self.1);
     }
   }
@@ -1174,5 +1257,128 @@ mod tests {
     assert!(alive(&mut c), "a process that is not ours was stopped");
     let _ = c.kill();
     let _ = c.wait();
+  }
+
+  /// A home with an identity and this test's own ports, and a fresh Processes.
+  fn kept(tag: &str, offset: u16) -> (Paths, PathBuf, Cleanup) {
+    use crate::testutil::{ipvp_bin, ipvp_init, tmpdir};
+    let home = tmpdir(tag);
+    ipvp_init(&home);
+    let p = Paths {
+      home: home.clone(),
+      bin: ipvp_bin(),
+      ports: Ports::with_offset(offset).unwrap(),
+    };
+    let log = home.join("up.log");
+    (p, log, Cleanup(Processes::default(), home))
+  }
+
+  /// Waits up to 5 s for /status to answer (want) or to stop answering.
+  fn answers(p: &Paths, want: bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while status(&p.ports).is_some() != want {
+      if Instant::now() >= deadline {
+        return false;
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+  }
+
+  #[test]
+  fn a_daemon_that_crashed_is_started_again() {
+    let (p, log, mut c) = kept("keep-own", 35000);
+    let procs = &mut c.0;
+    procs.start_daemon(&p, &log).unwrap();
+    assert_eq!(procs.keep_daemon(&p, &log, Instant::now()), Kept::Running);
+    let old = procs.daemon.as_ref().unwrap().id();
+    // SIGKILL, as a crash: ipvp cannot say goodbye. Its sockets close a moment
+    // before it can be reaped, so wait for its end; the app's next check is 2 s later.
+    let d = procs.daemon.as_mut().unwrap();
+    d.kill().unwrap();
+    let _ = d.wait();
+    assert!(answers(&p, false), "the killed daemon still answers");
+    assert_eq!(procs.keep_daemon(&p, &log, Instant::now()), Kept::Started);
+    assert!(status(&p.ports).is_some(), "the new daemon does not answer");
+    assert_ne!(
+      procs.daemon.as_ref().map(Child::id),
+      Some(old),
+      "the dead daemon was kept"
+    );
+    assert!(!procs.attached && procs.daemon_error.is_none());
+  }
+
+  #[test]
+  fn an_outside_daemon_that_stops_is_replaced_by_one_of_ours() {
+    let (p, log, mut c) = kept("keep-outside", 36000);
+    let args = up_args(&p, &crate::reach::Settings::default());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut outside = p
+      .command(&args)
+      .stdin(Stdio::null())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .spawn()
+      .unwrap();
+    assert!(answers(&p, true), "the outside ipvp up never answered");
+    let procs = &mut c.0;
+    procs.start_daemon(&p, &log).unwrap();
+    assert!(
+      procs.attached && procs.daemon.is_none(),
+      "the app did not use the outside daemon"
+    );
+    assert_eq!(procs.keep_daemon(&p, &log, Instant::now()), Kept::Running);
+    stop(&mut outside);
+    assert!(answers(&p, false), "the outside daemon still answers");
+    assert_eq!(procs.keep_daemon(&p, &log, Instant::now()), Kept::Started);
+    assert!(
+      !procs.attached && procs.daemon.is_some(),
+      "the app did not start its own daemon"
+    );
+    assert!(status(&p.ports).is_some());
+  }
+
+  #[test]
+  fn a_start_that_fails_is_tried_again_only_after_a_pause() {
+    let (p, log, mut c) = kept("keep-retry", 37000);
+    // Another program holds the control port on every address, as ipvp would.
+    let held = std::net::UdpSocket::bind(("::", p.ports.ctrl)).unwrap();
+    let procs = &mut c.0;
+    let t0 = Instant::now();
+    assert_eq!(procs.keep_daemon(&p, &log, t0), Kept::Failed);
+    let why = procs.daemon_error.clone().unwrap_or_default();
+    // The reason ipvp gave, without its time stamp, and not the log's path.
+    assert!(
+      why.contains("ipvp up exited") && why.contains("): listen udp") && why.contains("address already in use"),
+      "{why}"
+    );
+    assert!(procs.daemon.is_none());
+    let tries = || {
+      std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .matches("address already in use")
+        .count()
+    };
+    assert_eq!(tries(), 1);
+    assert_eq!(procs.keep_daemon(&p, &log, t0 + Duration::from_secs(1)), Kept::Waiting);
+    assert_eq!(tries(), 1, "ipvp up was started again before the pause ended");
+    drop(held);
+    assert_eq!(procs.keep_daemon(&p, &log, t0 + RETRY), Kept::Started);
+    assert!(procs.daemon_error.is_none() && status(&p.ports).is_some());
+  }
+
+  #[test]
+  fn nothing_starts_ipvp_up_again_once_the_app_quits() {
+    let (p, log, mut c) = kept("keep-quit", 38000);
+    let procs = &mut c.0;
+    procs.start_daemon(&p, &log).unwrap();
+    procs.quitting = true;
+    procs.stop_daemon();
+    assert!(answers(&p, false));
+    assert_eq!(procs.keep_daemon(&p, &log, Instant::now()), Kept::Running);
+    assert!(
+      procs.daemon.is_none() && status(&p.ports).is_none(),
+      "ipvp up was started while the app quits"
+    );
   }
 }

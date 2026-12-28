@@ -73,6 +73,8 @@ struct Snapshot {
   boot: Boot,
   net_id: Option<String>,
   attached: bool,
+  /// Why `ipvp up` could not be started again, while it is down.
+  daemon_error: Option<String>,
   status: Option<serde_json::Value>,
   /// None when the daemon has no service list (older than ipvp 0.10.0) or is down.
   network: Option<daemon::Services>,
@@ -130,6 +132,30 @@ fn boot(app: &App) {
   }
   if let Ok(mut b) = app.boot.lock() {
     b.not_restored = failed;
+  }
+  keep_daemon(app);
+}
+
+/// From boot on, every 2 s: an `ipvp up` that no longer answers (this app's, or
+/// one started outside it) is started again. The shares keep running: their
+/// `ipvp expose` finds the new daemon on its own (measured: served again 0.8-0.9 s
+/// after the daemon, also for a share 3 s old), so they are not interrupted.
+/// Ends as the app quits.
+fn keep_daemon(app: &App) {
+  loop {
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let Ok(mut procs) = app.procs.lock() else { return };
+    if procs.quitting {
+      return;
+    }
+    match procs.keep_daemon(&app.paths, &app.log, Instant::now()) {
+      daemon::Kept::Started => timing(app, "daemon started again"),
+      daemon::Kept::Failed => {
+        let why = procs.daemon_error.clone().unwrap_or_default();
+        timing(app, &format!("daemon not started again: {why}"));
+      }
+      daemon::Kept::Running | daemon::Kept::Waiting => {}
+    }
   }
 }
 
@@ -220,6 +246,7 @@ fn snapshot(app: State<'_, App>) -> Result<Snapshot, String> {
     boot,
     net_id,
     attached: procs.attached,
+    daemon_error: procs.daemon_error.clone(),
     status: daemon::status(&app.paths.ports),
     network,
     devices,
@@ -708,6 +735,8 @@ pub fn run() {
         && let Some(app) = h.try_state::<App>()
         && let Ok(mut p) = app.procs.lock()
       {
+        // Before the processes stop: nothing may start ipvp up again after them.
+        p.quitting = true;
         p.stop_all();
       }
     });
