@@ -178,6 +178,21 @@ fn share(app: State<'_, App>, service: String, port: u32) -> Result<ShareInfo, S
 }
 
 // Off the main thread: it can wait for a lock that boot or another command holds.
+// The service stays on the saved list: it was never taken off it.
+#[tauri::command(async)]
+fn restart_share(app: State<'_, App>, service: String) -> Result<ShareInfo, String> {
+  let service = names::label(&service)?;
+  let zone = zone(&app)?;
+  let info = app
+    .procs
+    .lock()
+    .map_err(|e| e.to_string())?
+    .restart(&app.paths, &service, &zone)?;
+  timing(&app, &format!("restarted {}", info.name));
+  Ok(info)
+}
+
+// Off the main thread: it can wait for a lock that boot or another command holds.
 #[tauri::command(async)]
 fn unshare(app: State<'_, App>, service: String) -> Result<bool, String> {
   let service = names::label(&service)?;
@@ -358,6 +373,7 @@ pub fn run() {
       set_login_item,
       snapshot,
       share,
+      restart_share,
       unshare,
       open_service,
       pairing,

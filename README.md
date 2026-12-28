@@ -19,6 +19,9 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   same name. The list is `~/.ipvp/desktop-shares.json` (0600), written for one zone_id: Stop takes a service off
   it, joining another network empties it, and a list written for another identity is not shared. A service that
   cannot start again is taken off the list and named once in the window.
+- **A share that stops on its own**: when its `ipvp expose` ends, the share stays in the list, marked stopped
+  with the reason (the exit code or the signal, and ipvp's last error line when it exited with an error), next to
+  Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
@@ -124,6 +127,11 @@ kept it on the list, the next launch published it again under the same name (8 a
 in the run whose timings were kept) and the proxy served the local page, Stop took it off the list, and the
 launch after Stop shared nothing.
 
+### A share that stops on its own
+
+`scripts/stopped-share.sh` shares a web server from a debug build, kills its `ipvp expose` with `kill -9` from
+outside the app, presses Restart in the window and checks the name through the proxy (S1-S4).
+
 ### Start at login
 
 `scripts/login-item.sh` runs a debug build with `HOME` set to a temporary folder, so the LaunchAgent it writes
@@ -172,6 +180,7 @@ python3 scripts/breaktest.py          # disables each check in turn; its test mu
 (cd src-tauri && cargo build)         # the debug build the scripts below drive
 scripts/login-item.sh                 # start at login, end to end, in a temporary HOME
 scripts/relaunch.sh                   # shared services after a restart
+scripts/stopped-share.sh              # a share whose ipvp expose ends, and Restart
 scripts/two-instances.sh              # two devices on one Mac
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
@@ -189,8 +198,6 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 - Two Macs in different networks, behind NAT: measured so far only in one LAN.
 - No automated check covers a join emptying the list of shared services, or the window naming a service it could
   not share again.
-- A share whose `ipvp expose` exits on its own leaves the list without a message; the next launch shares it
-  again.
 
 ## License and security
 

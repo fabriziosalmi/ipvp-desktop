@@ -66,6 +66,21 @@ function renderShares(shares) {
     stop.className = "quiet";
     stop.onclick = () => invoke("unshare", { service: s.service }).then(refresh).catch((e) => notice(String(e), true));
     li.append(name);
+    if (s.stopped) {
+      // ipvp expose ended on its own: the name is no longer published.
+      const warn = document.createElement("span");
+      warn.className = "warn bad";
+      warn.textContent = `stopped: ${s.stopped}`;
+      const restart = serviceButton("Restart", () =>
+        invoke("restart_share", { service: s.service })
+          .then((r) => notice(`${r.name} is shared again.`))
+          .catch((e) => notice(String(e), true))
+          .finally(refresh),
+      );
+      li.append(warn, restart, stop);
+      ul.append(li);
+      continue;
+    }
     if (s.idle) {
       const warn = document.createElement("span");
       warn.className = "warn";

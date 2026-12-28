@@ -7,9 +7,10 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// The local ports of `ipvp up`: its defaults, or all of them moved by one
@@ -271,9 +272,14 @@ pub struct Share {
   child: Child,
   /// Nothing answered on the port the last time the app looked.
   idle: bool,
+  /// The last line ipvp expose wrote to stderr: its error, when it fails.
+  last: Arc<Mutex<String>>,
+  /// Why the process ended: the share stays on the list, stopped, until it is
+  /// restarted or stopped by hand.
+  ended: Option<String>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug)]
 pub struct ShareInfo {
   pub service: String,
   pub port: u16,
@@ -281,6 +287,8 @@ pub struct ShareInfo {
   /// Nothing answers on 127.0.0.1:<port>: the name is published, but Open finds
   /// nothing behind it.
   pub idle: bool,
+  /// ipvp expose ended on its own: why, with the last line it printed.
+  pub stopped: Option<String>,
 }
 
 #[derive(Default)]
@@ -351,7 +359,7 @@ impl Processes {
     let pids: Vec<String> = self
       .daemon
       .iter()
-      .chain(self.shares.values().map(|s| &s.child))
+      .chain(self.shares.values().filter(|s| s.ended.is_none()).map(|s| &s.child))
       .map(|c| c.id().to_string())
       .collect();
     let _ = std::fs::write(f, pids.join("\n") + "\n");
@@ -458,12 +466,16 @@ impl Processes {
       .spawn()
       .map_err(|e| format!("start ipvp expose: {e}"))?;
     let (tx, rx) = mpsc::channel::<String>();
-    for pipe in [
-      child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
-      child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+    let last = Arc::new(Mutex::new(String::new()));
+    for (pipe, last) in [
+      (child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), None),
+      (
+        child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>),
+        Some(last.clone()),
+      ),
     ]
     .into_iter()
-    .flatten()
+    .filter_map(|(p, l)| Some((p?, l)))
     {
       let tx = tx.clone();
       std::thread::spawn(move || {
@@ -471,6 +483,11 @@ impl Processes {
         // ipvp expose is a node of the network and logs a line for each record
         // it is sent, and a write to a closed pipe kills it (SIGPIPE).
         for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+          if !line.trim().is_empty()
+            && let Some(Ok(mut l)) = last.as_ref().map(|l| l.lock())
+          {
+            l.clone_from(&line);
+          }
           let _ = tx.send(line);
         }
       });
@@ -487,8 +504,16 @@ impl Processes {
             port,
             name: format!("{service}.{zone}"),
             idle,
+            stopped: None,
           };
-          self.shares.insert(service.into(), Share { port, child, idle });
+          let share = Share {
+            port,
+            child,
+            idle,
+            last,
+            ended: None,
+          };
+          self.shares.insert(service.into(), share);
           self.save_pids();
           return Ok(info);
         }
@@ -513,7 +538,11 @@ impl Processes {
   pub fn unshare(&mut self, service: &str) -> bool {
     match self.shares.remove(service) {
       Some(mut s) => {
-        stop(&mut s.child);
+        // A process that ended was reaped by try_wait: its pid may now be another
+        // program's, so it gets no signal.
+        if s.ended.is_none() {
+          stop(&mut s.child);
+        }
         self.save_pids();
         true
       }
@@ -522,11 +551,30 @@ impl Processes {
   }
 
   pub fn shares(&mut self, zone: &str) -> Vec<ShareInfo> {
-    // A share whose process ended is no longer shared.
-    self.shares.retain(|_, s| matches!(s.child.try_wait(), Ok(None)));
+    // A share whose process ended stays on the list, stopped, with the reason.
+    let mut ended_now = false;
+    for s in self.shares.values_mut().filter(|s| s.ended.is_none()) {
+      let (why, failed) = match s.child.try_wait() {
+        Ok(None) => continue,
+        Ok(Some(st)) => (ended(st), st.code().is_some_and(|c| c != 0)),
+        Err(e) => (format!("ipvp expose: {e}"), false),
+      };
+      // Only a process that failed says why on its last stderr line; after a
+      // signal or a clean exit that line is ordinary log output.
+      let last = s.last.lock().map(|l| l.trim().to_string()).unwrap_or_default();
+      s.ended = Some(if failed && !last.is_empty() {
+        format!("{why}: {last}")
+      } else {
+        why
+      });
+      ended_now = true;
+    }
+    if ended_now {
+      self.save_pids();
+    }
     // Only a port that was idle is looked at again: a service that answers is
     // not connected to on every poll of the page.
-    for s in self.shares.values_mut().filter(|s| s.idle) {
+    for s in self.shares.values_mut().filter(|s| s.idle && s.ended.is_none()) {
       s.idle = !answers(s.port);
     }
     self
@@ -537,8 +585,30 @@ impl Processes {
         port: s.port,
         name: format!("{k}.{zone}"),
         idle: s.idle,
+        stopped: s.ended.clone(),
       })
       .collect()
+  }
+
+  /// Shares a stopped service again, on the port it had. A service still running
+  /// is left alone; if it cannot start, it stays on the list, stopped, with why.
+  pub fn restart(&mut self, p: &Paths, service: &str, zone: &str) -> Result<ShareInfo, String> {
+    self.shares(zone);
+    let Some(old) = self.shares.remove(service) else {
+      return Err(format!("{service} is not shared"));
+    };
+    if old.ended.is_none() {
+      self.shares.insert(service.into(), old);
+      return Err(format!("{service} is running"));
+    }
+    match self.share(p, service, old.port, zone) {
+      Ok(info) => Ok(info),
+      Err(e) => {
+        let ended = Some(format!("restart failed: {e}"));
+        self.shares.insert(service.into(), Share { ended, ..old });
+        Err(e)
+      }
+    }
   }
 
   /// The share published as `name`, marked idle: Open found nothing behind it.
@@ -554,6 +624,15 @@ impl Processes {
       self.unshare(&n);
     }
     self.stop_daemon();
+  }
+}
+
+/// How a process ended, in words.
+fn ended(st: ExitStatus) -> String {
+  match (st.code(), st.signal()) {
+    (Some(c), _) => format!("ipvp expose exited (code {c})"),
+    (None, Some(sig)) => format!("ipvp expose was killed (signal {sig})"),
+    _ => "ipvp expose ended".into(),
   }
 }
 
@@ -717,11 +796,112 @@ mod tests {
     let procs = &mut c.0;
     procs.share(&p, "web", free_port(), "x").unwrap();
     std::thread::sleep(Duration::from_millis(1500));
+    let shares = procs.shares("x");
+    assert_eq!(shares.len(), 1);
     assert_eq!(
-      procs.shares("x").len(),
-      1,
+      shares[0].stopped, None,
       "the share died at a line it printed after it started"
     );
+  }
+
+  /// A stand-in for ipvp in `home`, from a shell script body.
+  fn fake_ipvp(home: &Path, body: &str) -> Paths {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("fake-ipvp");
+    std::fs::write(&bin, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    Paths {
+      home: home.to_path_buf(),
+      bin,
+      ports: Ports::with_offset(33000).unwrap(),
+    }
+  }
+
+  fn wait_stopped(procs: &mut Processes, zone: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+      if let Some(why) = procs.shares(zone).first().and_then(|s| s.stopped.clone()) {
+        return why;
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the share never showed as stopped");
+  }
+
+  #[test]
+  fn a_share_whose_expose_ends_stays_listed_as_stopped_with_why() {
+    let home = crate::testutil::tmpdir("ended");
+    let p = fake_ipvp(
+      &home,
+      "echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'\nsleep 0.3\n\
+       echo 'net key refused by the daemon' >&2\necho 'open it: curl -x ...'\nexit 3\n",
+    );
+    let pidfile = home.join("children.pid");
+    let mut c = Cleanup(Processes::with_pidfile(pidfile.clone()), home);
+    let procs = &mut c.0;
+    let info = procs.share(&p, "web", free_port(), "x").unwrap();
+    assert!(!std::fs::read_to_string(&pidfile).unwrap().trim().is_empty());
+    let why = wait_stopped(procs, "x");
+    assert!(why.contains("code 3"), "{why}");
+    assert!(why.contains("net key refused by the daemon"), "{why}");
+    assert!(
+      !why.contains("open it"),
+      "a line on stdout was shown as the reason: {why}"
+    );
+    let shares = procs.shares("x");
+    assert_eq!(shares.len(), 1, "a share that ended left the list");
+    assert_eq!((shares[0].service.as_str(), shares[0].port), ("web", info.port));
+    assert_eq!(
+      std::fs::read_to_string(&pidfile).unwrap().trim(),
+      "",
+      "the pid of a process that ended is still listed for the next launch to stop"
+    );
+    assert!(procs.unshare("web"));
+    assert!(procs.shares("x").is_empty());
+  }
+
+  #[test]
+  fn a_share_killed_by_a_signal_says_so_without_its_last_log_line() {
+    let home = crate::testutil::tmpdir("killed");
+    let p = fake_ipvp(
+      &home,
+      "echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'\nsleep 0.3\n\
+       echo 'stored record 1' >&2\nkill -9 $$\n",
+    );
+    let mut c = Cleanup(Processes::default(), home);
+    let procs = &mut c.0;
+    procs.share(&p, "web", free_port(), "x").unwrap();
+    let why = wait_stopped(procs, "x");
+    assert_eq!(why, "ipvp expose was killed (signal 9)");
+  }
+
+  #[test]
+  fn restart_shares_a_stopped_service_again_on_its_port() {
+    let home = crate::testutil::tmpdir("restart");
+    // Run 1 exposes and ends; run 2 cannot start; run 3 exposes and stays.
+    let p = fake_ipvp(
+      &home,
+      "n=$(cat \"$HOME/runs\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$HOME/runs\"\n\
+       case $n in\n\
+       1) echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'; sleep 0.2; exit 1;;\n\
+       2) echo 'port 7357 refused the record' >&2; exit 2;;\n\
+       *) echo '✓ exposing ipvp://web.x -> 127.0.0.1:1'; exec sleep 30;;\n\
+       esac\n",
+    );
+    let mut c = Cleanup(Processes::default(), home);
+    let procs = &mut c.0;
+    let port = procs.share(&p, "web", free_port(), "x").unwrap().port;
+    wait_stopped(procs, "x");
+    let e = procs.restart(&p, "web", "x").unwrap_err();
+    assert!(e.contains("port 7357 refused the record"), "{e}");
+    let why = procs.shares("x")[0].stopped.clone().unwrap_or_default();
+    assert!(why.starts_with("restart failed"), "a failed restart left: {why:?}");
+    let info = procs.restart(&p, "web", "x").unwrap();
+    assert_eq!(info.port, port, "the restart moved the service to another port");
+    let shares = procs.shares("x");
+    assert_eq!((shares.len(), shares[0].stopped.clone()), (1, None));
+    assert!(procs.restart(&p, "web", "x").unwrap_err().contains("is running"));
+    assert!(procs.restart(&p, "api", "x").unwrap_err().contains("is not shared"));
   }
 
   #[test]

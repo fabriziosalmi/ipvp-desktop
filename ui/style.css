@@ -55,6 +55,7 @@ button:disabled { opacity: .5; cursor: default; }
 #notice { min-height: 1.4em; color: var(--muted); }
 #notice.bad { color: var(--bad); }
 .warn { color: var(--warn); font-size: 12px; white-space: nowrap; }
+.warn.bad { color: var(--bad); white-space: normal; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 12px; margin: 4px 2px 8px; }
 label.check input { width: auto; }
 h3 { font-size: 12px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }

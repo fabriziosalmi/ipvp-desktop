@@ -5,6 +5,7 @@
 //!   share <port>      share 127.0.0.1:<port> as "web"
 //!   open-share        press Open on the first shared service
 //!   stop-share        press Stop on the first shared service
+//!   restart-share     once a share has stopped on its own, press its Restart
 //!   export <dir>      write this Mac's zone_id to <dir>/zone and its pairing link
 //!                     to <dir>/pairing (0600), for a second instance to read
 //!   join <dir>        paste <dir>/pairing into Join and confirm
@@ -71,6 +72,35 @@ pub fn run(h: AppHandle, script: String) {
         std::thread::sleep(Duration::from_millis(300));
         app.procs.lock().is_ok_and(|mut p| p.shares("").is_empty())
       }),
+      "restart-share" => {
+        let stopped = || {
+          app
+            .procs
+            .lock()
+            .ok()
+            .and_then(|mut p| p.shares("").into_iter().find_map(|s| s.stopped))
+        };
+        let seen = wait_until(&|| stopped().is_some());
+        timing(&app, &format!("stopped: {}", stopped().unwrap_or_default()));
+        let press = "[...document.querySelectorAll('#shares li button')].find(b=>b.textContent==='Restart')?.click();";
+        let running = || {
+          app.procs.lock().is_ok_and(|mut p| {
+            let s = p.shares("");
+            !s.is_empty() && s.iter().all(|x| x.stopped.is_none())
+          })
+        };
+        // The button appears at the page's next poll (every second); a press is
+        // given 3 s to bring the share back before the next one.
+        seen
+          && wait_until(&|| {
+            eval(press.into());
+            let until = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < until && !running() {
+              std::thread::sleep(Duration::from_millis(100));
+            }
+            running()
+          })
+      }
       "export" => {
         let zone = app.boot.lock().ok().and_then(|b| b.zone_id.clone()).unwrap_or_default();
         let link = identity::pairing_uri(&app.paths.net_key()).unwrap_or_default();
