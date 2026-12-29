@@ -3,7 +3,7 @@
 A macOS menu-bar app for [ipvp](https://github.com/fabriziosalmi/ipvp). It runs the ipvp binary it ships with; the
 daemon stays the same headless `ipvp up` that runs without the app.
 
-Status: development, version 0.4.1, with ipvp 0.12.1. `scripts/release-macos.sh` builds a DMG signed with a
+Status: development, version 0.5.0, with ipvp 0.13.0. `scripts/release-macos.sh` builds a DMG signed with a
 Developer ID and notarized by Apple; each release's DMG is on the GitHub Releases page.
 
 ## What it does

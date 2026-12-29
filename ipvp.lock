@@ -1,4 +1,4 @@
 # ipvp release bundled into the app: tarball hashes copied from the release's SHA256SUMS
-version 0.12.1
-b0d9a21af35688d85752bd5242f0964bef959c06b9908419f01e56bde8e22d6c  ipvp-v0.12.1-darwin-amd64.tar.gz
-2c5a416c79b0d790d807e9bddacfdc2d5a1ebf5b6ce488cc02c93879343f9033  ipvp-v0.12.1-darwin-arm64.tar.gz
+version 0.13.0
+667cf692cb4ca4f991ef081cde3bf295b8a45b9aa1ca8bf0c7e68466957956a3  ipvp-v0.13.0-darwin-amd64.tar.gz
+4c6d26247c1de563c14bacb8c976eaa9f57ffc46310455b9d8a10b8103aa4407  ipvp-v0.13.0-darwin-arm64.tar.gz
