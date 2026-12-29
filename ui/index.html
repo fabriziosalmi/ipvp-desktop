@@ -15,7 +15,10 @@
     <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
-    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.34-5.66M4 4v5h5"/></symbol>
     <symbol id="i-rename" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
@@ -23,7 +26,7 @@
   <header>
     <span id="dot" class="dot" aria-hidden="true"></span>
     <div class="grow">
-      <h1 id="headline">Starting ipvp</h1>
+      <h1 id="headline">Starting IPVP</h1>
       <p id="subline" class="muted">Creating this Mac's identity</p>
     </div>
     <button id="settings-open" type="button" class="icon-btn settings-btn" title="Settings" aria-label="Settings" aria-controls="settings-view" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
@@ -45,9 +48,10 @@
       <h2 id="share-h"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Share from this Mac</h2>
       <form id="share-form" class="row">
         <label class="grow">Name<input id="share-name" placeholder="web" autocomplete="off" spellcheck="false" required></label>
-        <label class="port">Port<input id="share-port" type="number" min="1" max="65535" step="1" inputmode="numeric" placeholder="3000" autocomplete="off" required></label>
-        <button id="share-submit" type="submit">Share</button>
+        <label class="port">Port<input id="share-port" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" placeholder="3000" autocomplete="off" spellcheck="false" required></label>
+        <button id="share-submit" type="submit" disabled>Share</button>
       </form>
+      <p id="share-hint" class="warn" hidden></p>
       <div id="listening" class="listening" hidden>
         <div class="listening-head">
           <span class="muted">Listening on this Mac</span>
@@ -80,8 +84,8 @@
       </div>
       <p class="divider"><span>or join another network</span></p>
       <form id="join-form" class="row">
-        <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
-        <button type="submit" class="secondary">Join</button>
+        <input id="join-uri" class="grow" placeholder="ipvp-net://… from your other device" pattern="ipvp-net://[A-Za-z0-9_\-]{43}" title="A pairing link: ipvp-net:// and 43 characters" autocomplete="off" spellcheck="false" aria-label="Pairing link" required>
+        <button id="join-submit" type="submit" class="secondary" disabled>Join</button>
       </form>
       <div id="join-confirm" hidden>
         <p>This Mac leaves its current private network and stops what it shares. Join the network of this link?</p>
@@ -93,7 +97,7 @@
     </section>
 
     <section aria-labelledby="reach-h">
-      <h2 id="reach-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>Away from this network</h2>
+      <h2 id="reach-h"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Away from this network</h2>
       <p class="muted">With Tailscale on your devices, they reach what this Mac shares from any network.</p>
       <form id="reach-form">
         <label class="check"><input id="reach-tailnet" type="checkbox"> Publish this Mac's Tailscale addresses with each share</label>
@@ -106,7 +110,7 @@
     </section>
 
     <section aria-labelledby="app-h">
-      <h2 id="app-h"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>This app</h2>
+      <h2 id="app-h"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>This app</h2>
       <label class="check"><input id="login-item" type="checkbox"> Start IPVP at login, in the menu bar</label>
       <p id="versions" class="muted versions"></p>
       <p id="cli-version" class="muted versions" hidden></p>

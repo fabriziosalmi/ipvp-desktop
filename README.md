@@ -15,6 +15,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   127.0.0.1:<port>`. Only devices in the same private network reach it. When nothing answers on the port at
   share time, or when Open later finds nothing behind it, the list says so next to the name until the port
   answers again; only such a port is looked at on each poll, so a live service is not connected to.
+  Share can be pressed only with a name that is not shared already and a port from 1 to 65535; a name
+  already shared is said under the form, and the form is emptied after a share.
 - **Listening on this Mac**: under the Share form, a button for each TCP port a program of this Mac listens on
   (from `lsof` and `ps`, 51 ms on the laptop), at most 8, with the program's name and the port. A click fills
   the form with the port and a name made from the program's (`Code Helper` gives `code-helper`) and shares
@@ -44,7 +46,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   answered in the last 2 minutes is in its tooltip. With an ipvp older than 0.10.0 it shows the peer count.
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. Row actions (Open, Copy name,
-  Stop, Restart, Rename) are icons, each named in its tooltip and for VoiceOver. A name from the network
+  Stop sharing, Restart, Rename) are icons, each named in its tooltip and for VoiceOver; a copy shows a check
+  mark for 1.5 s in place of its icon. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
   0.10.0.
 - **Rename a device**: gives another device of the network a name on this Mac, in place of `Device <zone_id>`.
@@ -78,8 +81,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
   the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
 - **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color. Its menu
-  starts with where this Mac stands, in the words of the window's header (`This Mac is on ipvp · 1 other device
-  shares services`, `ipvp is not answering`, `Starting ipvp`), and Copy zone ID. Then it lists the services of
+  starts with where this Mac stands, in the words of the window's header (`This Mac is on IPVP · 1 other device
+  shares services`, `IPVP is not answering`, `Starting IPVP`), and Copy zone ID. Then it lists the services of
   the network under the name of their device, this Mac first, as the window does; an entry opens the service in
   its window, and an error is said in the main window. The menu lists at most 15 services and says how many more
   the window has. Share a local service… and Add a device… open the window on that part of the page; Show IPVP
@@ -270,11 +273,12 @@ scripts/stopped-share.sh              # a share whose ipvp expose ends, and Rest
 scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…, Add a device…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
+scripts/forms.sh                      # Share and Join enabled only when valid, a shared port leaves Listening, a service not shared again is named
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again
 scripts/cli-version.sh                # Settings: the terminal's ipvp next to the bundled one, a warning when older
-scripts/two-instances.sh              # two devices on one Mac
+scripts/two-instances.sh              # two devices on one Mac, and a join that empties the shared services
 scripts/bundle-open.sh                # Open in a built app bundle (needs tauri-cli)
 python3 scripts/breaktest.py --gui    # also the cases guarded by those scripts (they open windows)
 scripts/two-macs.sh <ssh A> <ssh B>   # two real Macs, from a third machine
@@ -287,16 +291,16 @@ Over ssh, keep the session open while a script runs (see the two-Mac section).
 
 - Devices that publish nothing are not counted: the header counts the other devices that share at least one
   service (from `GET /services`). The peer count, in the header's tooltip, is a count of addresses that answered
-  in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices.
-- Two Macs in different networks, behind NAT: measured so far only in one LAN. `scripts/tailnet-peers.sh` plays
-  the hotspot case on two Macs of one LAN (B knows A only through Peers, A's record names a dead address first),
-  but a phone network, and a share published by the app with its Tailscale switch on, have not been measured yet.
-- The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu, so
-  `scripts/tray-menu.sh` does not see the menu macOS draws. It checks that Copy zone ID hands the zone_id to the
-  clipboard command through a stand-in for `pbcopy`, not the real `pbcopy`.
-- No automated check covers leaving an already shared port out of the Listening buttons.
-- No automated check covers a join emptying the list of shared services, or the window naming a service it could
-  not share again.
+  in the last 2 minutes, this Mac's own `ipvp expose` processes included, not of devices. `ipvp up` gives the
+  app only that count, so counting devices needs a change in ipvp first.
+- Two Macs in different networks, behind NAT: not measured. `scripts/tailnet-peers.sh` plays the hotspot case
+  on two Macs of one LAN (B knows A only through Peers, A's record names a dead address first). A share published
+  by the app with its Tailscale switch on was measured once, by hand: an iPhone on a mobile network, with this
+  Mac in its Peers, listed it over Tailscale. Opening it from the phone was not measured.
+- The menu bar menu is checked through the code a click on it runs: a script cannot click a menu bar menu
+  without the Accessibility and Automation permissions a person grants, so `scripts/tray-menu.sh` does not see
+  the menu macOS draws. It checks that Copy zone ID hands the zone_id to the clipboard command through a
+  stand-in for `pbcopy`, not the real `pbcopy`.
 
 ## License and security
 

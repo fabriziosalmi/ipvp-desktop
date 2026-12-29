@@ -10,13 +10,13 @@
     "windows": [
       {
         "title": "IPVP",
-        "width": 420,
+        "width": 440,
         "height": 640,
         "resizable": true,
         "fullscreen": false,
         "label": "main",
         "minHeight": 480,
-        "minWidth": 380,
+        "minWidth": 440,
         "visible": false
       }
     ],

@@ -393,7 +393,9 @@ async fn open_service(handle: AppHandle, name: String) -> Result<(), String> {
       let zone = zone(&app)?;
       let mine = app.procs.lock().map_err(|e| e.to_string())?.found_idle(&name, &zone);
       return Err(match mine {
-        Some(port) => format!("nothing answers on port {port} of this Mac: start the service, then press Open again"),
+        Some(port) => {
+          format!("nothing is listening on port {port} of this Mac: start the service, then press Open again")
+        }
         None => {
           format!("the device that shares {name} answers, but nothing answers behind it: the service there is stopped")
         }

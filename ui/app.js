@@ -163,6 +163,7 @@ function renderListening() {
     const b = serviceButton("", () => {
       $("share-name").value = name;
       $("share-port").value = String(l.port);
+      checkShareForm();
       $("share-submit").focus();
     });
     const program = document.createElement("span");
@@ -198,6 +199,7 @@ function renderShares(shares) {
     sharedPorts = shares.map((s) => s.port).join(",");
     sharedNames = new Set(shares.map((s) => s.service));
     renderListening();
+    checkShareForm();
   }
   const ul = $("shares");
   ul.replaceChildren();
@@ -210,11 +212,13 @@ function renderShares(shares) {
     const open = iconButton("open", "Open", () => openService(s.name));
     const copy = iconButton("copy", "Copy name", async () => {
       await navigator.clipboard.writeText(s.name);
+      flashCopied(copy);
       notice(`Copied ${s.name}: open it from another device in the same network.`);
     });
-    const stop = iconButton("stop", "Stop", () =>
+    const stop = iconButton("stop", "Stop sharing", () =>
       invoke("unshare", { service: s.service }).then(refresh).catch((e) => notice(String(e), true)),
     );
+    stop.classList.add("danger");
     li.append(name);
     if (s.stopped) {
       // ipvp expose ended on its own: the name is no longer published.
@@ -234,7 +238,7 @@ function renderShares(shares) {
     if (s.idle) {
       const warn = document.createElement("span");
       warn.className = "warn";
-      warn.textContent = `nothing answers on port ${s.port}`;
+      warn.textContent = `Nothing listening on port ${s.port}`;
       li.append(warn);
     }
     li.append(open, copy, stop);
@@ -243,6 +247,28 @@ function renderShares(shares) {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+
+// The same phrase as the first line of the menu bar menu (tray.rs).
+function devicesLine(n) {
+  if (n === 0) return "No other device shares services";
+  return n === 1 ? "1 other device shares services" : `${n} other devices share services`;
+}
+
+// A copy button shows a check mark for 1.5 s, in place, so nothing moves.
+function flashCopied(b) {
+  const use = b.querySelector("use");
+  const was = use ? use.getAttribute("href") : null;
+  const title = b.title;
+  b.classList.add("copied");
+  b.title = "Copied";
+  if (use) use.setAttribute("href", "#i-check");
+  clearTimeout(b.copiedTimer);
+  b.copiedTimer = setTimeout(() => {
+    b.classList.remove("copied");
+    b.title = title;
+    if (use && was) use.setAttribute("href", was);
+  }, 1500);
+}
 
 // An id of the header with a button that copies it.
 function idCopy(value, label) {
@@ -265,6 +291,7 @@ function idCopy(value, label) {
   b.append(svg);
   b.onclick = async () => {
     await navigator.clipboard.writeText(value);
+    flashCopied(b);
     notice(`Copied ${label} ${value}.`);
   };
   box.append(id, b);
@@ -339,6 +366,7 @@ function renderNetwork(net, up) {
       open.dataset.name = s.name;
       const copy = iconButton("copy", "Copy name", async () => {
         await navigator.clipboard.writeText(s.name);
+        flashCopied(copy);
         notice(`Copied ${s.name}.`);
       });
       li.append(name, open, copy);
@@ -359,7 +387,7 @@ async function refresh() {
   const dot = $("dot");
   if (s.boot.error) {
     dot.className = "dot bad";
-    $("headline").textContent = "ipvp did not start";
+    $("headline").textContent = "IPVP did not start";
     $("subline").textContent = s.boot.error;
     sublineKey = null;
   } else if (!s.boot.done) {
@@ -368,7 +396,7 @@ async function refresh() {
     zone = s.boot.zone_id;
     const up = s.status !== null;
     dot.className = up ? "dot ok" : "dot bad";
-    $("headline").textContent = up ? "This Mac is on ipvp" : "ipvp is not answering";
+    $("headline").textContent = up ? "This Mac is on IPVP" : "IPVP is not answering";
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     // Down: the app starts ipvp up again within seconds, or says why it cannot.
     let peers = s.daemon_error
@@ -378,7 +406,7 @@ async function refresh() {
     if (up && s.devices !== null) {
       // Devices are counted from the services they publish; the peer count is
       // addresses (each ipvp expose of this Mac counts too), so it stays a detail.
-      peers = s.devices ? `${plural(s.devices, "other device", "other devices")} sharing services` : "no other device sharing services";
+      peers = devicesLine(s.devices);
       detail = `${plural(s.status.peers, "peer address", "peer addresses")} answered in the last 2 minutes. A device that shares nothing is not counted.`;
     } else if (up) {
       peers = plural(s.status.peers, "peer", "peers");
@@ -407,19 +435,37 @@ async function refresh() {
   renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null);
 }
 
+// Share is pressed only when the name is free and the port is a TCP port; a
+// name already shared says so under the form instead of failing on the press.
+function checkShareForm() {
+  const name = $("share-name").value.trim();
+  const portText = $("share-port").value.trim();
+  const port = /^[0-9]{1,5}$/.test(portText) ? Number(portText) : 0;
+  let hint = "";
+  if (name && sharedNames.has(name)) hint = `${name} is shared already: choose another name.`;
+  else if (portText && !(port >= 1 && port <= 65535)) hint = "A port is a number from 1 to 65535.";
+  $("share-hint").textContent = hint;
+  $("share-hint").hidden = !hint;
+  $("share-submit").disabled = !name || !port || port > 65535 || Boolean(hint);
+}
+$("share-name").addEventListener("input", checkShareForm);
+$("share-port").addEventListener("input", checkShareForm);
+
 $("share-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   act(ev.target, async () => {
-    const r = await invoke("share", { service: $("share-name").value, port: Number($("share-port").value) });
+    const r = await invoke("share", { service: $("share-name").value.trim(), port: Number($("share-port").value) });
+    $("share-name").value = "";
+    $("share-port").value = "";
     notice(
       r.idle
-        ? `Shared as ${r.name}, but nothing answers on port ${r.port} of this Mac yet: start the service there.`
+        ? `Shared as ${r.name}, but nothing is listening on port ${r.port} of this Mac yet: start the service there.`
         : `Shared as ${r.name}. Devices in your network can open it.`,
       r.idle,
     );
     await refresh();
     loadListening();
-  });
+  }).then(checkShareForm);
 });
 
 $("open-form").addEventListener("submit", (ev) => {
@@ -442,6 +488,10 @@ $("pair-show").addEventListener("click", async () => {
 $("pair-copy").addEventListener("click", async () => {
   if (pairingLink) {
     await navigator.clipboard.writeText(pairingLink);
+    const b = $("pair-copy");
+    b.textContent = "Copied";
+    clearTimeout(b.copiedTimer);
+    b.copiedTimer = setTimeout(() => (b.textContent = "Copy pairing link"), 1500);
     notice("Pairing link copied. Paste it only on your own device.");
   }
 });
@@ -450,6 +500,10 @@ $("pair-hide").addEventListener("click", () => {
   $("pair-box").hidden = true;
   $("pair-qr").removeAttribute("src");
   pairingLink = null;
+});
+
+$("join-uri").addEventListener("input", () => {
+  $("join-submit").disabled = !$("join-uri").checkValidity();
 });
 
 $("join-form").addEventListener("submit", (ev) => {
@@ -465,6 +519,7 @@ $("join-yes").addEventListener("click", () => {
   act($("join-confirm"), async () => {
     const netId = await invoke("join", { uri: $("join-uri").value });
     $("join-uri").value = "";
+    $("join-submit").disabled = true;
     $("join-confirm").hidden = true;
     notice(`Joined network ${netId}.`);
     await refresh();
