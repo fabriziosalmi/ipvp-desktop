@@ -9,7 +9,7 @@
 #
 #   M1  B's menu lists web.<zone of A> under "mini2"
 #   M2  the entry opened a window of B that loaded the service: one request to A's server
-#   M3  the first line of B's menu says it is on ipvp and that 1 other device shares services
+#   M3  the first line of B's menu says it is on IPVP and that 1 other device shares services
 #   M4  on A, started hidden, Share a local service… puts the window on screen with
 #       the focus in the Share form's Name field
 #   M6  on A, Add a device… opens Settings with the focus on Show pairing code
@@ -63,7 +63,7 @@ cp "$work/x/zone" "$work/y/zone"
 
 mkdir -p "$work/z"; chmod 700 "$work/z"
 printf '#!/bin/sh\ncat > "%s"\n' "$work/clip" > "$work/pbcopy"; chmod 700 "$work/pbcopy"
-status="This Mac is on ipvp · 1 other device shares services"
+status="This Mac is on IPVP · 1 other device shares services"
 IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=24000 IPVP_DESKTOP_PBCOPY="$work/pbcopy" \
   IPVP_DESKTOP_E2E="join $work/y; rename-device $work/y mini2; tray-open $work/y mini2; tray-status $status; tray-action copy-zone; export $work/z; wait 60000" \
   "$app" > "$work/b.log" 2>&1 &

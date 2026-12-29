@@ -57,21 +57,21 @@ pub struct State<'a> {
 
 /// The first line of the menu, in the words of the window's header.
 pub fn status_line(s: &State) -> String {
-  const ON: &str = "This Mac is on ipvp";
+  const ON: &str = "This Mac is on IPVP";
   if s.error {
-    return "ipvp did not start".into();
+    return "IPVP did not start".into();
   }
   if !s.started {
-    return "Starting ipvp".into();
+    return "Starting IPVP".into();
   }
   if !s.up {
-    return "ipvp is not answering".into();
+    return "IPVP is not answering".into();
   }
   if !s.net {
     return format!("{ON} · no private network");
   }
   match s.devices {
-    Some(0) => format!("{ON} · no other device shares services"),
+    Some(0) => format!("{ON} · No other device shares services"),
     Some(1) => format!("{ON} · 1 other device shares services"),
     Some(n) => format!("{ON} · {n} other devices share services"),
     None => ON.into(),
@@ -271,33 +271,33 @@ mod tests {
       ..Default::default()
     };
     for (state, want) in [
-      (State::default(), "Starting ipvp"),
+      (State::default(), "Starting IPVP"),
       (
         State {
           started: true,
           error: true,
           ..Default::default()
         },
-        "ipvp did not start",
+        "IPVP did not start",
       ),
       (
         State {
           started: true,
           ..Default::default()
         },
-        "ipvp is not answering",
+        "IPVP is not answering",
       ),
       (
         State {
           net: false,
           ..on(Some(2))
         },
-        "This Mac is on ipvp · no private network",
+        "This Mac is on IPVP · no private network",
       ),
-      (on(Some(0)), "This Mac is on ipvp · no other device shares services"),
-      (on(Some(1)), "This Mac is on ipvp · 1 other device shares services"),
-      (on(Some(3)), "This Mac is on ipvp · 3 other devices share services"),
-      (on(None), "This Mac is on ipvp"),
+      (on(Some(0)), "This Mac is on IPVP · No other device shares services"),
+      (on(Some(1)), "This Mac is on IPVP · 1 other device shares services"),
+      (on(Some(3)), "This Mac is on IPVP · 3 other devices share services"),
+      (on(None), "This Mac is on IPVP"),
     ] {
       assert_eq!(status_line(&state), want);
     }
@@ -329,7 +329,7 @@ mod tests {
     assert_eq!(
       ids(&full(&state, Some(&n), &names)),
       [
-        "note This Mac is on ipvp · 1 other device shares services".to_string(),
+        "note This Mac is on IPVP · 1 other device shares services".to_string(),
         format!("copy-zone Copy zone ID ({ME})"),
         "-".into(),
         format!("note Device {B}"),
@@ -346,7 +346,7 @@ mod tests {
     assert_eq!(
       ids(&full(&State::default(), None, &names)),
       [
-        "note Starting ipvp",
+        "note Starting IPVP",
         "-",
         "share Share a local service…",
         "pair Add a device…",

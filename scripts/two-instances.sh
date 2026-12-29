@@ -9,6 +9,8 @@
 #   Before B pairs, B's daemon does not list A's service.
 #   B joins A's network through its Join form, then presses Open on web.<zone of A>
 #   in its network list.
+#   B shares a service of its own before the join; the join empties B's list of
+#   shared services, in the window and in its saved file (J2).
 #
 # Prints the TIMING lines of both instances and the requests the service got, and
 # exits 1 if a check fails.
@@ -54,7 +56,7 @@ IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=10000 \
   IPVP_DESKTOP_E2E="share $port; export $work/x; wait 60000" "$app" > "$work/a.log" 2>&1 &
 pids+=($!)
 IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=20000 \
-  IPVP_DESKTOP_E2E="join $work/y; open-listed $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
+  IPVP_DESKTOP_E2E="share $port; join $work/y; expect 'J2'&&document.querySelectorAll('#shares li').length===0; open-listed $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
 pids+=($!)
 
 wait_for() { # <seconds> <command...>
@@ -85,6 +87,18 @@ sleep 1
 after="$(grep -c 'GET /' "$work/www.log" || true)"
 echo "T2 after pairing: the service logged $((after - before)) request(s) from B"
 [ "$((after - before))" = 1 ] || { echo "FAIL T2"; fail=1; }
+# J2: the join emptied B's shares, in the window and in the file the next launch reads.
+wait_for 40 grep -Eq "e2e expect 'J2'.* (done|FAILED)" "$work/b.log" || true
+# clear() removes the file; a file still there must hold no share.
+saved_file="$work/b/.ipvp/desktop-shares.json"
+if [ -e "$saved_file" ]; then
+  saved_b="$(python3 -I -c 'import json,sys
+print(len(json.load(open(sys.argv[1])).get("shares", {})))' "$saved_file" 2>/dev/null || echo unreadable)"
+else
+  saved_b=0
+fi
+echo "J2 after the join: B's window lists $(grep -Eq "e2e expect 'J2'.* done" "$work/b.log" && echo no || echo some) shares; its saved file holds $saved_b share(s)"
+grep -Eq "e2e share $port done" "$work/b.log" && grep -Eq "e2e expect 'J2'.* done" "$work/b.log" && [ "$saved_b" = 0 ] || { echo "FAIL J2"; fail=1; }
 l_after="$(listed)"
 echo "L2 after pairing: B's daemon lists web.<zone of A> $l_after time(s)"
 [ "$l_after" = 1 ] || { echo "FAIL L2"; fail=1; }

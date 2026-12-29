@@ -34,7 +34,7 @@ button.settings-btn[aria-expanded="true"] { color: var(--accent); }
 #open-form { margin-bottom: 4px; }
 .versions { margin: 6px 2px 0; font-size: 12px; }
 h1 { font-size: 19px; margin: 0 0 2px; font-weight: 600; }
-h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0 0 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--fg); }
+h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--fg); }
 .sprite { display: none; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #subline { font-size: 13px; }
@@ -54,7 +54,8 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .row:first-of-type { margin-top: 0; }
 .grow { flex: 1; min-width: 0; }
 label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--fg); }
-label.port { width: 104px; }
+label.port { width: 88px; }
+#share-port { font-variant-numeric: tabular-nums; }
 input {
   font: inherit; color: var(--fg); background: var(--field);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%;
@@ -74,6 +75,9 @@ button:disabled { opacity: .5; cursor: default; }
 .list li button { padding: 5px 12px; }
 button.icon-action { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 7px; }
 button.icon-action:hover { color: var(--accent); background: var(--chip); }
+button.icon-action.danger { margin-left: 8px; }
+button.icon-action.danger:hover { color: #ff453a; }
+button.copied, button.copied:hover { color: var(--ok); }
 button.icon-action .icon { width: 17px; height: 17px; }
 /* A share's row: the name keeps room, a warning goes on its own line below. */
 #shares li { flex-wrap: wrap; }
