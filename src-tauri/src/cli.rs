@@ -18,6 +18,11 @@ pub const BREW_BINS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 /// How to bring a Homebrew `ipvp` to the app's version.
 const BREW_UPGRADE: &str = "brew upgrade fabriziosalmi/ipvp/ipvp";
 
+/// How long Settings waits for an `ipvp version`: the first run of a program macOS
+/// has not seen yet waits for its check (0.2-0.4 s measured for a new script, more
+/// under load).
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Cli {
   /// Where it was found, as found (a Homebrew link, not its target).
@@ -48,10 +53,9 @@ fn executable(p: &Path) -> bool {
     .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The first line `bin version` prints, waited for at most 5 s: the first run of a
-/// program macOS has not seen yet waits for its check (0.2-0.4 s measured for a new
-/// script, more under load).
-pub fn version_of(bin: &Path) -> Result<String, String> {
+/// The first line `bin version` prints, waited for at most `within`: the app passes
+/// [`ANSWER_WITHIN`].
+pub fn version_of(bin: &Path, within: Duration) -> Result<String, String> {
   let mut c = Command::new(bin)
     .arg("version")
     .stdin(Stdio::null())
@@ -59,7 +63,7 @@ pub fn version_of(bin: &Path) -> Result<String, String> {
     .stderr(Stdio::null())
     .spawn()
     .map_err(|e| format!("ipvp version: {e}"))?;
-  let deadline = Instant::now() + Duration::from_secs(5);
+  let deadline = Instant::now() + within;
   let status = loop {
     match c.try_wait() {
       Ok(Some(st)) => break st,
@@ -67,7 +71,7 @@ pub fn version_of(bin: &Path) -> Result<String, String> {
       _ => {
         let _ = c.kill();
         let _ = c.wait();
-        return Err("ipvp version did not answer within 5 s".into());
+        return Err(format!("ipvp version did not answer within {} s", within.as_secs()));
       }
     }
   };
@@ -94,11 +98,12 @@ fn number(line: &str) -> Option<(u64, u64, u64)> {
   Some(n)
 }
 
-/// The terminal's `ipvp`, if there is one, against the app's `ipvp version` line.
-pub fn describe(path_var: &str, extra: &[&str], bundled: &Path, app_line: &str) -> Option<Cli> {
+/// The terminal's `ipvp`, if there is one, against the app's `ipvp version` line,
+/// its answer waited for at most `within`.
+pub fn describe(path_var: &str, extra: &[&str], bundled: &Path, app_line: &str, within: Duration) -> Option<Cli> {
   let found = find(path_var, extra, bundled)?;
   let path = found.to_string_lossy().into_owned();
-  let line = match version_of(&found) {
+  let line = match version_of(&found, within) {
     Ok(l) => l,
     Err(e) => {
       return Some(Cli {
@@ -158,6 +163,12 @@ mod tests {
 
   const APP: &str = "ipvp 0.12.1 (0728678)";
 
+  /// The wait for a fake `ipvp` that answers: only a guard against a hang, since
+  /// these tests are not about time. Each test writes new scripts, and the first run
+  /// of each waits for macOS to check it: past 5 s, and whole runs of 35-50 s, with
+  /// nine runs of these tests at once. [`ANSWER_WITHIN`] is kept for the one that hangs.
+  const ANSWERS: Duration = Duration::from_secs(300);
+
   #[test]
   fn the_first_ipvp_on_the_path_is_found_then_homebrews() {
     let t = tmp("find");
@@ -193,23 +204,23 @@ mod tests {
     let t = tmp("cmp");
     let bundled = t.join("bundled");
     let same = fake(&t, "same", "ipvp 0.12.1 (abcdef0)");
-    let got = describe(same.to_str().unwrap(), &[], &bundled, APP).unwrap();
+    let got = describe(same.to_str().unwrap(), &[], &bundled, APP, ANSWERS).unwrap();
     assert!(got.same, "{got:?}");
     assert_eq!(got.version, "ipvp 0.12.1 (abcdef0)");
     assert_eq!(got.note, "the app's version");
 
     let old = fake(&t, "old", "ipvp 0.9.12 (1111111)");
-    let got = describe(old.to_str().unwrap(), &[], &bundled, APP).unwrap();
+    let got = describe(old.to_str().unwrap(), &[], &bundled, APP, ANSWERS).unwrap();
     assert!(!got.same);
     // 0.9.12 is older than 0.12.1: numbers, not text, are compared.
     assert_eq!(got.note, "older than the app's 0.12.1");
 
     let new = fake(&t, "new", "ipvp 0.13.0 (2222222)");
-    let got = describe(new.to_str().unwrap(), &[], &bundled, APP).unwrap();
+    let got = describe(new.to_str().unwrap(), &[], &bundled, APP, ANSWERS).unwrap();
     assert_eq!((got.same, got.note.as_str()), (false, "newer than the app's 0.12.1"));
 
     let odd = fake(&t, "odd", "ipvp dev");
-    let got = describe(odd.to_str().unwrap(), &[], &bundled, APP).unwrap();
+    let got = describe(odd.to_str().unwrap(), &[], &bundled, APP, ANSWERS).unwrap();
     assert!(!got.same);
     assert!(
       got.note.starts_with("not a version the app can compare"),
@@ -226,7 +237,7 @@ mod tests {
     let bin = t.join("bin");
     fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(cellar.join("ipvp"), bin.join("ipvp")).unwrap();
-    let got = describe(bin.to_str().unwrap(), &[], &t.join("bundled"), APP).unwrap();
+    let got = describe(bin.to_str().unwrap(), &[], &t.join("bundled"), APP, ANSWERS).unwrap();
     assert_eq!(got.path, bin.join("ipvp").to_string_lossy());
     assert_eq!(got.note, format!("older than the app's 0.12.1: {BREW_UPGRADE}"));
     let _ = fs::remove_dir_all(&t);
@@ -240,8 +251,12 @@ mod tests {
     fs::write(d.join("ipvp"), "#!/bin/sh\nexec sleep 30\n").unwrap();
     fs::set_permissions(d.join("ipvp"), fs::Permissions::from_mode(0o755)).unwrap();
     let t0 = Instant::now();
-    let got = describe(d.to_str().unwrap(), &[], &t.join("bundled"), APP).unwrap();
-    assert!(t0.elapsed() < Duration::from_secs(6), "{:?}", t0.elapsed());
+    let got = describe(d.to_str().unwrap(), &[], &t.join("bundled"), APP, ANSWER_WITHIN).unwrap();
+    assert!(
+      t0.elapsed() < ANSWER_WITHIN + Duration::from_secs(1),
+      "{:?}",
+      t0.elapsed()
+    );
     assert!(!got.same);
     assert_eq!(got.note, "it did not answer: ipvp version did not answer within 5 s");
     let _ = fs::remove_dir_all(&t);

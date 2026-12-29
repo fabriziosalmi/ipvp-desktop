@@ -197,9 +197,9 @@ struct Versions {
 /// terminal's `ipvp` against it.
 #[tauri::command(async)]
 fn versions(app: State<'_, App>) -> Result<Versions, String> {
-  let ipvp = cli::version_of(&app.paths.bin)?;
+  let ipvp = cli::version_of(&app.paths.bin, cli::ANSWER_WITHIN)?;
   let path = std::env::var("PATH").unwrap_or_default();
-  let cli = cli::describe(&path, &cli::BREW_BINS, &app.paths.bin, &ipvp);
+  let cli = cli::describe(&path, &cli::BREW_BINS, &app.paths.bin, &ipvp, cli::ANSWER_WITHIN);
   Ok(Versions {
     app: env!("CARGO_PKG_VERSION").into(),
     ipvp,
