@@ -331,7 +331,9 @@ function serviceButton(text, onclick) {
 }
 
 // The services of the network, one group per device (the key that publishes them).
-function renderNetwork(net, up) {
+// What the app shares is listed once, under Share from this Mac; a service of this
+// Mac that the app does not share (an ipvp expose run in a terminal) stays here.
+function renderNetwork(net, up, shares) {
   if (renaming) return;
   const box = $("devices");
   box.replaceChildren();
@@ -344,11 +346,13 @@ function renderNetwork(net, up) {
     empty.textContent = "This ipvp has no service list: it needs ipvp 0.10.0 or later.";
     return;
   }
-  empty.textContent = net.services.length
-    ? ""
-    : "Nothing is shared in this network yet. Share a local port below, or add a device in Settings to see its services here.";
+  const mine = new Set(shares.map((s) => s.name));
+  const listed = net.services.filter((s) => !(s.root_zone === zone && mine.has(s.name)));
+  if (listed.length) empty.textContent = "";
+  else if (net.services.length) empty.textContent = "No other device shares a service yet. Add a device in Settings to see its services here.";
+  else empty.textContent = "Nothing is shared in this network yet. Share a local port below, or add a device in Settings to see its services here.";
   const groups = new Map();
-  for (const s of net.services) {
+  for (const s of listed) {
     if (!groups.has(s.root_zone)) groups.set(s.root_zone, []);
     groups.get(s.root_zone).push(s);
   }
@@ -434,7 +438,7 @@ async function refresh() {
   }
   deviceNames = s.device_names || {};
   renderShares(s.shares);
-  renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null);
+  renderNetwork(s.network, s.boot.done && !s.boot.error && s.status !== null, s.shares);
 }
 
 // Share is pressed only when the name is free and the port is a TCP port; a
