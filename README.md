@@ -35,7 +35,7 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   Restart and Stop. Restart starts it again on the port it had; the list the next launch reads keeps it all along.
 - **The window** shows the network first, then the Share form; a gear in the header switches to Settings
   (Add a device, Away from this network, Start at login, and the versions of the app and of the bundled ipvp)
-  and Back returns.
+  and is hidden there; Back or Escape returns (Escape first cancels the question before a join).
 - **The terminal's ipvp** (in Settings): when this Mac has another `ipvp`, the first one on the app's PATH or else
   in `/opt/homebrew/bin` or `/usr/local/bin` (an app opened from the Finder has neither on its PATH), Settings
   shows its `ipvp version` and where it is, next to the bundled one. Another version is shown as a warning, since
@@ -274,6 +274,7 @@ scripts/device-names.sh               # Rename a device, kept after a restart
 scripts/tray-menu.sh                  # the menu bar menu: its first line, a service, Copy zone ID, Share…, Add a device…
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/forms.sh                      # Share and Join enabled only when valid, a shared port leaves Listening, a service not shared again is named
+scripts/settings-nav.sh               # one way into Settings and one out: the gear, Back and Escape
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again

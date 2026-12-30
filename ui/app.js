@@ -77,10 +77,12 @@ function notice(text, bad = false) {
 // An error of an Open pressed in the menu bar menu.
 window.__TAURI__.event.listen("notice", (e) => notice(String(e.payload), true));
 
-// The window shows either the network and the Share form, or Settings.
+// The window shows either the network and the Share form, or Settings. The gear
+// opens Settings and is hidden while they are shown; Back and Escape close them.
 function showSettings(on) {
   $("main-view").hidden = on;
   $("settings-view").hidden = !on;
+  $("settings-open").hidden = on;
   $("settings-open").setAttribute("aria-expanded", String(on));
   if (on) {
     loadVersions();
@@ -574,7 +576,23 @@ invoke("ui_ready");
 loadListening();
 $("share-form").addEventListener("focusin", loadListening);
 $("listening-reload").addEventListener("click", loadListening);
-$("settings-open").addEventListener("click", () => showSettings($("settings-view").hidden));
-$("settings-back").addEventListener("click", () => showSettings(false));
+$("settings-open").addEventListener("click", () => {
+  showSettings(true);
+  $("settings-back").focus();
+});
+function closeSettings() {
+  showSettings(false);
+  $("settings-open").focus();
+}
+$("settings-back").addEventListener("click", closeSettings);
+// Escape closes Settings, unless it cancels something inside them first.
+$("settings-view").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || ev.defaultPrevented) return;
+  if (!$("join-confirm").hidden) {
+    $("join-no").click();
+    return;
+  }
+  closeSettings();
+});
 refresh();
 setInterval(refresh, 1000);

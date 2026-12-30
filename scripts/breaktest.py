@@ -369,6 +369,21 @@ CASES = [
     ("B111", "a join empties the saved shares",
      "src-tauri/src/lib.rs", "  saved::clear(&saved::path(&app.paths.dir()))?;\n", "",
      "sh:scripts/two-instances.sh"),
+    ("B112", "the gear is hidden while Settings are shown",
+     "ui/app.js", '  $("settings-open").hidden = on;\n', "",
+     "sh:scripts/settings-nav.sh"),
+    ("B113", "Back has the focus when Settings open",
+     "ui/app.js", '  showSettings(true);\n  $("settings-back").focus();\n', "  showSettings(true);\n",
+     "sh:scripts/settings-nav.sh"),
+    ("B114", "the gear has the focus again when Settings close",
+     "ui/app.js", '  showSettings(false);\n  $("settings-open").focus();\n', "  showSettings(false);\n",
+     "sh:scripts/settings-nav.sh"),
+    ("B115", "Escape closes Settings",
+     "ui/app.js", 'if (ev.key !== "Escape" || ev.defaultPrevented) return;', "return;",
+     "sh:scripts/settings-nav.sh"),
+    ("B116", "Escape cancels the join question before it closes Settings",
+     "ui/app.js", '  if (!$("join-confirm").hidden) {\n', "  if (false) {\n",
+     "sh:scripts/settings-nav.sh"),
 ]
 
 
