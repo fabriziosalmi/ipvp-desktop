@@ -8,6 +8,8 @@
 #   O2  the network list says that no other device shares a service
 #   O3  term, published by an ipvp expose of this Mac run outside the app, stays in
 #       the network list, under This Mac
+#   O4  while no other device shares, the list offers Add a device, which opens
+#       Settings with the focus on Show pairing code
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,10 +58,11 @@ o1="'O1'&&window.__z&&$el('shares').textContent.includes('web.'+__z)&&!($in_net)
 o2="'O2'&&$el('net-empty').textContent.startsWith('No other device shares a service yet')"
 o3="'O3'&&window.__z&&($in_net)('term.'+__z)&&!($in_net)('web.'+__z)&&$el('net-empty').textContent===''\
 &&[...document.querySelectorAll('.device-head')].some(h=>h.dataset.zone===__z&&h.textContent.includes('This Mac'))"
+o4="'O4'&&!$el('net-add-row').hidden&&($el('net-add').click(),!$el('settings-view').hidden&&document.activeElement.id==='pair-show')"
 zone_js="'Z'&&(window.__z=document.querySelector('#subline .mono')?.textContent||'',__z.length===16)"
 
 IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=$offset \
-  IPVP_DESKTOP_E2E="export $work/x; expect $zone_js; share $port; expect $o1; expect $o2; expect $o3; wait 60000" \
+  IPVP_DESKTOP_E2E="export $work/x; expect $zone_js; share $port; expect $o1; expect $o2; expect $o3; expect $o4; wait 60000" \
   "$app" > "$work/a.log" 2>&1 &
 pids+=($!)
 wait_line 45 "e2e share $port (done|FAILED)" "$work/a.log" || true
@@ -71,4 +74,5 @@ check O2 "$(step O2 "$work/a.log")" "the network list says that no other device 
   --net-key "$work/a/.ipvp/mesh.netkey" --peers "127.0.0.1:$((7357 + offset))" > "$work/expose.log" 2>&1 &
 pids+=($!)
 check O3 "$(step O3 "$work/a.log")" "term, from an ipvp expose outside the app, stays in the network list under This Mac"
+check O4 "$(step O4 "$work/a.log")" "with no other device, Add a device opens Settings on Show pairing code"
 exit "$fail"

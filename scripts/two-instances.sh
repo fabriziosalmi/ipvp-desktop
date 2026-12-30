@@ -11,6 +11,7 @@
 #   in its network list.
 #   B shares a service of its own before the join; the join empties B's list of
 #   shared services, in the window and in its saved file (J2).
+#   Once B lists A's service, its network list no longer offers Add a device (E2).
 #
 # Prints the TIMING lines of both instances and the requests the service got, and
 # exits 1 if a check fails.
@@ -56,7 +57,7 @@ IPVP_DESKTOP_HOME="$work/a" IPVP_DESKTOP_PORT_OFFSET=10000 \
   IPVP_DESKTOP_E2E="share $port; export $work/x; wait 60000" "$app" > "$work/a.log" 2>&1 &
 pids+=($!)
 IPVP_DESKTOP_HOME="$work/b" IPVP_DESKTOP_PORT_OFFSET=20000 \
-  IPVP_DESKTOP_E2E="share $port; join $work/y; expect 'J2'&&document.querySelectorAll('#shares li').length===0; open-listed $work/y; wait 60000" "$app" > "$work/b.log" 2>&1 &
+  IPVP_DESKTOP_E2E="share $port; join $work/y; expect 'J2'&&document.querySelectorAll('#shares li').length===0; open-listed $work/y; expect 'E2'&&document.getElementById('net-add-row').hidden; wait 60000" "$app" > "$work/b.log" 2>&1 &
 pids+=($!)
 
 wait_for() { # <seconds> <command...>
@@ -102,6 +103,10 @@ grep -Eq "e2e share $port done" "$work/b.log" && grep -Eq "e2e expect 'J2'.* don
 l_after="$(listed)"
 echo "L2 after pairing: B's daemon lists web.<zone of A> $l_after time(s)"
 [ "$l_after" = 1 ] || { echo "FAIL L2"; fail=1; }
+# E2: once another device shares a service, B's list no longer offers Add a device.
+wait_for 40 grep -Eq "e2e expect 'E2'.* (done|FAILED)" "$work/b.log" || true
+if grep -Eq "e2e expect 'E2'.* done" "$work/b.log"; then echo "E2 B lists A's service and no longer offers Add a device"
+else echo "FAIL E2 B still offers Add a device while it lists A's service"; fail=1; fi
 echo "--- A"; grep TIMING "$work/a.log" || true
 echo "--- B"; grep TIMING "$work/b.log" || true
 new_holders="$(comm -13 <(echo "$held_before") <(default_holders) | grep -c . || true)"

@@ -47,7 +47,8 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **In this network**: the services the daemon knows (`GET /services`, ipvp 0.10.0 and later), one group per
   device (the key that publishes them), this Mac first, each with Open and Copy name. What the app shares is
   listed once, under Share from this Mac; a service of this Mac published outside the app (an `ipvp expose` run in
-  a terminal) stays here, under This Mac. Row actions (Open, Copy name,
+  a terminal) stays here, under This Mac. While no other device shares a service, the list says so and offers
+  Add a device, which opens Settings on Show pairing code. Row actions (Open, Copy name,
   Stop sharing, Restart, Rename) are icons, each named in its tooltip and for VoiceOver; a copy shows a check
   mark for 1.5 s in place of its icon. A name from the network
   reaches the page only if the Open form takes it unchanged. An older ipvp gets a line that says the list needs
@@ -277,7 +278,7 @@ scripts/tray-menu.sh                  # the menu bar menu: its first line, a ser
 scripts/listening-share.sh            # a listening port: its button fills the form, Share shares it
 scripts/forms.sh                      # Share and Join enabled only when valid, a shared port leaves Listening, a service not shared again is named
 scripts/settings-nav.sh               # one way into Settings and one out: the gear, Back and Escape
-scripts/own-services.sh               # what the app shares is listed once, under Share; a terminal expose stays in the list
+scripts/own-services.sh               # what the app shares is listed once, under Share; a terminal expose stays in the list; Add a device while alone
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again

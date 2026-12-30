@@ -91,13 +91,13 @@ function showSettings(on) {
 }
 
 // Share a local service… and Add a device… of the menu bar menu open the window here.
-window.__TAURI__.event.listen("focus", (e) => {
-  const pair = e.payload === "pair";
+function showPlace(pair) {
   showSettings(pair);
   const el = pair ? $("pair-show") : $("share-name");
   el.scrollIntoView({ block: "center" });
   el.focus();
-});
+}
+window.__TAURI__.event.listen("focus", (e) => showPlace(e.payload === "pair"));
 
 async function loadVersions() {
   try {
@@ -338,6 +338,7 @@ function renderNetwork(net, up, shares) {
   const box = $("devices");
   box.replaceChildren();
   const empty = $("net-empty");
+  $("net-add-row").hidden = true;
   if (!up) {
     empty.textContent = "";
     return;
@@ -351,6 +352,8 @@ function renderNetwork(net, up, shares) {
   if (listed.length) empty.textContent = "";
   else if (net.services.length) empty.textContent = "No other device shares a service yet. Add a device in Settings to see its services here.";
   else empty.textContent = "Nothing is shared in this network yet. Share a local port below, or add a device in Settings to see its services here.";
+  // While no other device shares a service, the list offers to add one.
+  $("net-add-row").hidden = net.services.some((s) => s.root_zone !== zone);
   const groups = new Map();
   for (const s of listed) {
     if (!groups.has(s.root_zone)) groups.set(s.root_zone, []);
@@ -598,5 +601,6 @@ $("settings-view").addEventListener("keydown", (ev) => {
   }
   closeSettings();
 });
+$("net-add").addEventListener("click", () => showPlace(true));
 refresh();
 setInterval(refresh, 1000);

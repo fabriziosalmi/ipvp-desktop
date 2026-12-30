@@ -393,6 +393,15 @@ CASES = [
     ("B119", "the network list says that no other device shares a service",
      "ui/app.js", '  else if (net.services.length) empty.textContent = "No other device shares a service yet.', '  else if (false) empty.textContent = "No other device shares a service yet.',
      "sh:scripts/own-services.sh"),
+    ("B120", "the network list offers Add a device while no other device shares",
+     "ui/app.js", '  $("net-add-row").hidden = net.services.some((s) => s.root_zone !== zone);', '  $("net-add-row").hidden = true;',
+     "sh:scripts/own-services.sh"),
+    ("B121", "the offer is gone once another device shares",
+     "ui/app.js", '  $("net-add-row").hidden = net.services.some((s) => s.root_zone !== zone);', '  $("net-add-row").hidden = false;',
+     "sh:scripts/two-instances.sh"),
+    ("B122", "Add a device opens Settings on Show pairing code",
+     "ui/app.js", '$("net-add").addEventListener("click", () => showPlace(true));', '$("net-add").addEventListener("click", () => showSettings(true));',
+     "sh:scripts/own-services.sh"),
 ]
 
 
