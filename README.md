@@ -80,9 +80,9 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   after a `kill -9` of `ipvp up`, the daemon answered again after 2.0-2.1 s and the share after 2.1-2.2 s). A start that fails is tried again
   every 5 s, and the window says why, with the last line `ipvp up` printed (for a port another program holds).
   Nothing starts `ipvp up` again once the app quits.
-- **Start at login** (in Settings): off until the box is ticked. Ticked, it writes the LaunchAgent
+- **Start at login** (in Settings): off until its switch is turned on. On, it writes the LaunchAgent
   `~/Library/LaunchAgents/io.github.fabriziosalmi.ipvp-desktop.plist`, which starts the app with `--autostart`:
-  the app then opens in the menu bar only, with its window hidden. Unticked, the file is removed.
+  the app then opens in the menu bar only, with its window hidden. Off, the file is removed.
 - **Menu bar**: a black-on-transparent template icon, which macOS draws in the menu bar's own color. Its menu
   starts with where this Mac stands, in the words of the window's header (`This Mac is on IPVP · 1 other device
   shares services`, `IPVP is not answering`, `Starting IPVP`), and Copy zone ID. Then it lists the services of
@@ -233,8 +233,8 @@ Mac's own `~/Library/LaunchAgents` is unchanged (passed on a Mac mini, on the br
 | Check | Result (10 runs) |
 |---|---|
 | Started with `--autostart`, the window is on screen | no |
-| Ticked: the LaunchAgent passes `plutil -lint` and starts this binary with `--autostart`, `RunAtLoad` true | yes |
-| Unticked: the LaunchAgent is gone | yes |
+| On: the LaunchAgent passes `plutil -lint` and starts this binary with `--autostart`, `RunAtLoad` true | yes |
+| Off: the LaunchAgent is gone | yes |
 | Started by hand, the window is on screen | yes |
 
 ### Open in the app bundle
@@ -279,6 +279,7 @@ scripts/listening-share.sh            # a listening port: its button fills the f
 scripts/forms.sh                      # Share and Join enabled only when valid, a shared port leaves Listening, a service not shared again is named
 scripts/settings-nav.sh               # one way into Settings and one out: the gear, Back and Escape
 scripts/own-services.sh               # what the app shares is listed once, under Share; a terminal expose stays in the list; Add a device while alone
+scripts/switches.sh                   # the on/off settings are macOS switches named by their rows
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again
