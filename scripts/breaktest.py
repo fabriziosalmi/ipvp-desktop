@@ -402,6 +402,12 @@ CASES = [
     ("B122", "Add a device opens Settings on Show pairing code",
      "ui/app.js", '$("net-add").addEventListener("click", () => showPlace(true));', '$("net-add").addEventListener("click", () => showSettings(true));',
      "sh:scripts/own-services.sh"),
+    ("B123", "the Tailscale setting is a switch",
+     "ui/index.html", '<input id="reach-tailnet" type="checkbox" switch>', '<input id="reach-tailnet" type="checkbox">',
+     "sh:scripts/switches.sh"),
+    ("B124", "the login setting is a switch",
+     "ui/index.html", '<input id="login-item" type="checkbox" switch>', '<input id="login-item" type="checkbox">',
+     "sh:scripts/switches.sh"),
 ]
 
 

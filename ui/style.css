@@ -100,8 +100,9 @@ button.icon-action .icon { width: 17px; height: 17px; }
 .warn { color: var(--warn); font-size: 12px; white-space: nowrap; }
 .warn.bad { color: var(--bad); white-space: normal; }
 .warn.versions { white-space: normal; }
-label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; margin: 4px 2px 8px; }
-label.check input { width: auto; }
+/* A setting that is on or off: its text, then a macOS switch at the end of the row. */
+label.check { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin: 4px 2px 8px; }
+label.check input { width: auto; flex: none; margin: 0; accent-color: var(--accent); }
 h3 { font-size: 13px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }
 .device-head { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 28px; }
 .device-head h3 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
