@@ -384,6 +384,15 @@ CASES = [
     ("B116", "Escape cancels the join question before it closes Settings",
      "ui/app.js", '  if (!$("join-confirm").hidden) {\n', "  if (false) {\n",
      "sh:scripts/settings-nav.sh"),
+    ("B117", "a service the app shares is not listed again in the network list",
+     "ui/app.js", "!(s.root_zone === zone && mine.has(s.name))", "true",
+     "sh:scripts/own-services.sh"),
+    ("B118", "only the app's own shares leave the network list, not every service of this Mac",
+     "ui/app.js", "!(s.root_zone === zone && mine.has(s.name))", "s.root_zone !== zone",
+     "sh:scripts/own-services.sh"),
+    ("B119", "the network list says that no other device shares a service",
+     "ui/app.js", '  else if (net.services.length) empty.textContent = "No other device shares a service yet.', '  else if (false) empty.textContent = "No other device shares a service yet.',
+     "sh:scripts/own-services.sh"),
 ]
 
 
