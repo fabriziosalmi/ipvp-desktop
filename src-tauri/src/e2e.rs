@@ -366,8 +366,9 @@ pub fn run(h: AppHandle, script: String) {
         ok
       }
       "reach" => {
-        // <on|off> <peers|->: Settings filled in and saved as a user would; done
-        // once the app runs with them and every share runs again.
+        // <on|off> <peers|->: Settings filled in and saved as a user would (the old
+        // peers removed, these typed in the field); done once the app runs with
+        // them and every share runs again.
         let (sw, peers) = arg.split_once(' ').unwrap_or((arg, "-"));
         let peers = if peers == "-" { "" } else { peers };
         let want = crate::reach::Settings {
@@ -382,8 +383,8 @@ pub fn run(h: AppHandle, script: String) {
         );
         wait_until(&|| polls() >= seen + 2);
         eval(format!(
-          "document.getElementById('reach-tailnet').checked={};document.getElementById('reach-peers').value={};\
-           document.getElementById('reach-form').requestSubmit();",
+          "document.getElementById('reach-tailnet').checked={};reachPeers=[];renderPeers();\
+           document.getElementById('reach-peers').value={};document.getElementById('reach-form').requestSubmit();",
           sw == "on",
           js_string(peers)
         ));

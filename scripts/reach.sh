@@ -103,7 +103,7 @@ quit
 
 log="$work/app2.log"
 # Settings opened from the gear shows what the first launch saved.
-shown="(document.getElementById('settings-view').hidden&&document.getElementById('settings-open').click(),true)&&document.getElementById('reach-tailnet').checked&&document.getElementById('reach-peers').value==='$peer'"
+shown="(document.getElementById('settings-view').hidden&&document.getElementById('settings-open').click(),true)&&document.getElementById('reach-tailnet').checked&&[...document.querySelectorAll('#peer-list .name')].map(n=>n.textContent).join()==='$peer'"
 launch "$log" "wait 4000; expect $shown; reach off -; wait 60000"
 wait_line 60 "e2e wait 4000 done" "$log" || true
 ex3="$(expose_pid)"; up3="$(up_pid)"

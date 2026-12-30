@@ -535,25 +535,74 @@ $("join-yes").addEventListener("click", () => {
   });
 });
 
-// The Tailscale switch and the peers, as the app keeps them.
+// The peers of Settings, one row each; Save hands them to the app, which checks them.
+let reachPeers = [];
+
+function renderPeers() {
+  const ul = $("peer-list");
+  ul.replaceChildren();
+  for (const p of reachPeers) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = p;
+    const rm = iconButton("remove", `Remove ${p}`, () => {
+      reachPeers = reachPeers.filter((x) => x !== p);
+      renderPeers();
+    });
+    li.append(name, rm);
+    ul.append(li);
+  }
+  ul.hidden = reachPeers.length === 0;
+}
+
+// What is typed in the field joins the list; a pasted "a, b" adds both.
+function addPeers() {
+  const f = $("reach-peers");
+  for (const p of f.value.split(/[\s,]+/).filter(Boolean)) {
+    if (!reachPeers.includes(p)) reachPeers.push(p);
+  }
+  f.value = "";
+  renderPeers();
+}
+
+// The Tailscale switch and the peers, as the app keeps them. Until they are read,
+// the form takes nothing, so what is typed is not replaced by the saved values.
 async function loadReach() {
+  const parts = ["reach-tailnet", "reach-peers", "peer-add", "reach-save"].map($);
+  for (const p of parts) p.disabled = true;
   try {
     const r = await invoke("reach_settings");
     $("reach-tailnet").checked = r.tailnet;
-    $("reach-peers").value = r.peers.join(", ");
+    reachPeers = r.peers;
+    $("reach-peers").value = "";
+    renderPeers();
   } catch (e) {
     notice(String(e), true);
+  } finally {
+    for (const p of parts) p.disabled = false;
   }
 }
+
+$("peer-add").addEventListener("click", addPeers);
+// Enter in the field adds the peer; Save stays the button that applies.
+$("reach-peers").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter") return;
+  ev.preventDefault();
+  addPeers();
+});
 
 $("reach-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const save = $("reach-save");
   save.disabled = true;
   try {
-    const r = await invoke("set_reach", { tailnet: $("reach-tailnet").checked, peers: $("reach-peers").value });
+    // An address still in the field is saved with the list, as if Add was pressed.
+    addPeers();
+    const r = await invoke("set_reach", { tailnet: $("reach-tailnet").checked, peers: reachPeers.join(",") });
     $("reach-tailnet").checked = r.tailnet;
-    $("reach-peers").value = r.peers.join(", ");
+    reachPeers = r.peers;
+    renderPeers();
     if (r.failed.length) notice(`Saved, but ${r.failed.join("; ")}.`, true);
     else notice("Saved: what this Mac shares follows the new settings.");
     await refresh();
