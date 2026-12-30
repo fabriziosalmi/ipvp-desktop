@@ -400,7 +400,20 @@ def main(argv: list[str]) -> int:
             print(f"{c[0]:4} {c[1]}")
         return 0
     wanted = [a for a in argv if not a.startswith("-")]
+    # A run that checks nothing must not read as a pass: an unknown id, or a GUI
+    # case asked for without --gui, is an error.
+    unknown = sorted(set(wanted) - {c[0] for c in CASES})
+    if unknown:
+        print(f"breaktest: unknown case ids: {' '.join(unknown)}")
+        return 2
+    gui_only = [c[0] for c in CASES if c[0] in wanted and c[5].startswith("sh:")]
+    if gui_only and "--gui" not in argv:
+        print(f"breaktest: {' '.join(gui_only)} drive the app and need --gui")
+        return 2
     cases = [c for c in CASES if (not wanted or c[0] in wanted) and ("--gui" in argv or not c[5].startswith("sh:"))]
+    if not cases:
+        print("breaktest: no case selected")
+        return 2
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True)
     if dirty.stdout.strip():
         print("breaktest: the work tree is not clean: commit or stash first")
