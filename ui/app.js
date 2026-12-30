@@ -477,9 +477,33 @@ $("share-form").addEventListener("submit", (ev) => {
   }).then(checkShareForm);
 });
 
+// Open by name is a link in the heading; it shows the field only when it is wanted.
+function showOpenField(on) {
+  $("open-form").hidden = !on;
+  $("open-toggle").hidden = on;
+  $("open-toggle").setAttribute("aria-expanded", String(on));
+  if (on) $("open-name").focus();
+}
+
+$("open-toggle").addEventListener("click", () => showOpenField(true));
+$("open-name").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  ev.preventDefault();
+  $("open-name").value = "";
+  showOpenField(false);
+  $("open-toggle").focus();
+});
+
 $("open-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  act(ev.target, () => openService($("open-name").value));
+  act(ev.target, async () => {
+    await openService($("open-name").value);
+    // Opened: the field goes away; an error stays, with the name, to be fixed.
+    if (!$("notice").classList.contains("bad")) {
+      $("open-name").value = "";
+      showOpenField(false);
+    }
+  });
 });
 
 $("pair-show").addEventListener("click", async () => {

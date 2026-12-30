@@ -56,7 +56,7 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
 - **Rename a device**: gives another device of the network a name on this Mac, in place of `Device <zone_id>`.
   The name is at most 32 characters, with no control characters; an empty name removes it. Names are kept in
   `~/.ipvp/desktop-devices.json` (0600) and never leave this Mac: the other devices do not see them.
-- **Open a service**: the first line of In this network, or Open next to a listed service, opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
+- **Open a service**: Open next to a listed service, or Open by name… in the heading of In this network (a field that shows when pressed and hides again with Escape or once the name opens), opens `<name>.<zone_id>` in a window of the app that goes through the ipvp proxy
   (`127.0.0.1:7380`). No resolver, no system proxy and no admin prompt are needed. Each service window keeps its
   browsing data apart from the app and from other services, cannot call the app's commands (Tauri refuses them
   to remote pages), and follows no link or redirect out of its own `http://<name>.ipvp/`.
@@ -282,6 +282,7 @@ scripts/settings-nav.sh               # one way into Settings and one out: the g
 scripts/own-services.sh               # what the app shares is listed once, under Share; a terminal expose stays in the list; Add a device while alone
 scripts/switches.sh                   # the on/off settings are macOS switches named by their rows
 scripts/peers-list.sh                 # Peers as a list: Add, Enter, Remove, Save, kept after Settings close
+scripts/open-field.sh                 # Open by name: a heading link, a field shown on demand, Escape, kept on an error
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again
