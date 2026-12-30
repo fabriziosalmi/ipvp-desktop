@@ -68,8 +68,9 @@ Developer ID and notarized by Apple; each release's DMG is on the GitHub Release
   of a link pasted from another device (`ipvp pair`).
 - **Away from this network** (in Settings): for devices that also run Tailscale. The switch Publish this Mac's
   Tailscale addresses passes `--tailnet` to each `ipvp expose` (ipvp 0.12.0), so a device of the tailnet reaches
-  the share from another network. Peers takes the Tailscale addresses of other devices of this network (an IP
-  address, with a port or without one, then 7357; no host names; at most 16) and passes them to `ipvp up` as
+  the share from another network. Peers is a list of the Tailscale addresses of other devices of this network,
+  one row each with Remove; the field under it adds one with Add or Enter (an IP address, with a port or without
+  one, then 7357; no host names; at most 16), and Save passes them to `ipvp up` as
   `--peers`, so the two find each other without multicast. Save starts the running shares again with the new
   settings, and `ipvp up` first when the peers changed; a share that does not start again stays in the list,
   stopped, with why. New peers are refused while `ipvp up` was started outside the app. The settings are kept in
@@ -280,6 +281,7 @@ scripts/forms.sh                      # Share and Join enabled only when valid, 
 scripts/settings-nav.sh               # one way into Settings and one out: the gear, Back and Escape
 scripts/own-services.sh               # what the app shares is listed once, under Share; a terminal expose stays in the list; Add a device while alone
 scripts/switches.sh                   # the on/off settings are macOS switches named by their rows
+scripts/peers-list.sh                 # Peers as a list: Add, Enter, Remove, Save, kept after Settings close
 scripts/reach.sh                      # Away from this network: --tailnet and --peers, applied and kept after a restart
 scripts/closed-stdout.sh              # the app keeps running when its stdout is a pipe without a reader
 scripts/daemon-restart.sh             # ipvp up crashed, stopped outside the app, or its port taken: started again

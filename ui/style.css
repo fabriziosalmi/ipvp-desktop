@@ -111,3 +111,5 @@ h3 { font-size: 13px; font-weight: 600; margin: 10px 0 0; color: var(--muted); }
 #net-empty:empty { display: none; }
 #reach-form { display: flex; flex-direction: column; gap: 6px; }
 #reach-form .hint { margin: 0 2px; font-size: 12px; }
+#reach-form .field-label { display: block; font-size: 12px; color: var(--muted); margin: 8px 2px 2px; }
+.list.peers { margin: 0 0 6px; }
