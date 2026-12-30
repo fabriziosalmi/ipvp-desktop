@@ -159,7 +159,8 @@ pub fn run(h: AppHandle, script: String) {
         wait_until(&|| zone_file.is_file());
         let zone = std::fs::read_to_string(&zone_file).unwrap_or_default();
         eval(format!(
-          "document.getElementById('open-name').value={};document.getElementById('open-form').requestSubmit();",
+          "document.getElementById('open-toggle').click();document.getElementById('open-name').value={};\
+           document.getElementById('open-form').requestSubmit();",
           js_string(&format!("web.{}", zone.trim()))
         ));
         true

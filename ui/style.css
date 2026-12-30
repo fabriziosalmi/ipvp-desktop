@@ -34,6 +34,9 @@ button.settings-btn[aria-expanded="true"] { color: var(--accent); }
 #open-form { margin-bottom: 4px; }
 .versions { margin: 6px 2px 0; font-size: 12px; }
 h1 { font-size: 19px; margin: 0 0 2px; font-weight: 600; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+button.link { padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; }
+button.link:hover { text-decoration: underline; }
 h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--fg); }
 .sprite { display: none; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

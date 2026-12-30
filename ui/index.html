@@ -36,9 +36,12 @@
 
   <div id="main-view">
     <section aria-labelledby="net-h">
-      <h2 id="net-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>In this network</h2>
-      <form id="open-form" class="row">
-        <input id="open-name" class="grow" placeholder="Open by name: web.&lt;zone_id&gt;" autocomplete="off" spellcheck="false" aria-label="ipvp name to open" required>
+      <div class="section-head">
+        <h2 id="net-h"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>In this network</h2>
+        <button id="open-toggle" type="button" class="link" aria-controls="open-form" aria-expanded="false">Open by name…</button>
+      </div>
+      <form id="open-form" class="row" hidden>
+        <input id="open-name" class="grow" placeholder="web.&lt;zone_id&gt;" autocomplete="off" spellcheck="false" aria-label="ipvp name to open" required>
         <button type="submit" class="secondary">Open</button>
       </form>
       <p id="net-empty" class="muted"></p>

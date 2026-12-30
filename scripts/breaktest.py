@@ -426,6 +426,21 @@ CASES = [
     ("B135", "Settings take nothing while they read the saved values",
      "ui/app.js", "  for (const p of parts) p.disabled = true;\n", "",
      "sh:scripts/peers-list.sh"),
+    ("B130", "the Open field is hidden until it is wanted",
+     "ui/index.html", '<form id="open-form" class="row" hidden>', '<form id="open-form" class="row">',
+     "sh:scripts/open-field.sh"),
+    ("B131", "the Open field has the focus when it shows",
+     "ui/app.js", '  if (on) $("open-name").focus();\n', "",
+     "sh:scripts/open-field.sh"),
+    ("B132", "Escape hides the Open field and gives the focus back to the link",
+     "ui/app.js", '  $("open-name").value = "";\n  showOpenField(false);\n  $("open-toggle").focus();\n', '  $("open-name").value = "";\n',
+     "sh:scripts/open-field.sh"),
+    ("B133", "a name that does not open stays in the field",
+     "ui/app.js", '    if (!$("notice").classList.contains("bad")) {\n', "    if (true) {\n",
+     "sh:scripts/open-field.sh"),
+    ("B134", "the Open field goes away once its name opens",
+     "ui/app.js", '      $("open-name").value = "";\n      showOpenField(false);\n', '      $("open-name").value = "";\n',
+     "sh:scripts/open-field.sh"),
 ]
 
 
